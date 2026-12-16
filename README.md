@@ -4,8 +4,7 @@ Click an element on your dev site, type a note, queue it. An agent drains
 the queue and applies the edits in order.
 
 Markit also publishes standalone HTML design variants. Preview them in a
-gallery, then queue feedback — or port a variant into the real project —
-from inside a preview.
+gallery, then queue feedback from inside a preview.
 
 Nothing is ever created or modified inside your project. All state lives
 outside it. See [Storage](#storage).
@@ -26,18 +25,18 @@ to the project.
 
 ## Code layout
 
-- `eq.js` — bridge server, CLI, task store, versions gallery. Start here.
-- `overlay.js` — the in-page UI: ball, pick popup, queue panel. Served at
+- `eq.js`: bridge server, CLI, task store, versions gallery. Start here.
+- `overlay.js`: the in-page UI (ball, pick popup, queue panel). Served at
   `/inject.js`, re-read from disk on every request.
-- `skill/` — agent skills: drain, project setup, making versions.
-- `test/eq.test.js` — `node --test`, built-ins only.
+- `skill/`: agent skills for drain, project setup, and versions.
+- `test/eq.test.js`: `node --test`, built-ins only.
 
 ## Start
 
 Needs Node >= 18. No dependencies, no `npm install`.
 
-Register the project first. `init` writes to Markit's state dir only —
-nothing goes into your project — and prints the next commands:
+Register the project first. `init` writes to Markit's state dir only.
+Nothing goes into your project. It prints the next commands:
 
 ```sh
 node ~/Documents/Tools/markit/eq.js init --project /absolute/path/to/project --origin http://localhost:5173
@@ -72,23 +71,23 @@ install. If the bridge is down, the script fails to load and the page is
 unaffected. The demo site next to this tool (`../test-site/`) uses this
 install.
 
-## Queue edits from the page
+## How queueing works
 
 1. On your dev page, click the bookmarklet. A ball appears at the
    bottom-right, with a **Queue** pill showing the queued count. Click
-   the bookmarklet again to remove it. The ball lives in a shadow DOM
-   host, so page CSS cannot restyle it.
+   the bookmarklet again to remove it. It sits in a shadow DOM host, so
+   page CSS cannot restyle it.
 2. Click the ball to arm picking. Click it again, or press `Esc`, to
    disarm. Hover highlights an element. Click it, and a popup appears
    under it with two options: **Edit** and **Delete**. Markit captures a
-   fingerprint of the element silently — a unique `#id`, or a path with
+   fingerprint of the element silently: a unique `#id`, or a path with
    `:nth-of-type` segments. With the popup open, `Esc` cancels and goes
    back to picking.
 3. **Delete** queues removal of the element at once, no comment needed.
    **Edit** opens a text area. Type a short note ("make the heading
    red") and press `Enter` to queue it. `Shift+Enter` adds a newline.
    `Esc` cancels back to picking. You can pick the next element right
-   away — no agent involved yet.
+   away. No agent involved yet.
 4. Click the **Queue** pill to open the task list. The play button starts
    the agent drain (see below). Edit or delete queued tasks there.
    Failed tasks stay visible with the agent's reason.
@@ -124,9 +123,8 @@ EQ_DRAIN_CMD='opencode run --auto "Drain the markit queue for this project"' \
 Any shell command works. Without `EQ_DRAIN_CMD`, the play button copies
 a drain prompt to your clipboard instead.
 
-Only set a drain command if you accept unattended local edits. Any
-local page that knows the project id and sends `X-EQ-Drain: start` could
-trigger it.
+Only set a drain command if you accept unattended local edits: any local
+page that knows the project id could trigger it.
 
 The skill enforces three rules: one writer at a time, strict order, and
 re-verify every element against current source (exact selector or id,
@@ -160,13 +158,13 @@ the element into your project.
 Three skills ship in `skill/`. Copy the folders into your agent's skills
 directory, for example `~/.config/opencode/skills/`.
 
-- `skill/SKILL.md` (**markit**) — drains the queue: claim tasks in
+- `skill/SKILL.md` (**markit**): drains the queue. Claim tasks in
   order, apply each, mark done or failed.
-- `skill/init/SKILL.md` (**markit-init**) — sets Markit up for a
+- `skill/init/SKILL.md` (**markit-init**): sets Markit up for a
   project: runs `eq init`, adds `.markit/` to `.gitignore` in git repos,
   installs the drain skill. Nothing lands in the project except that one
   `.gitignore` line.
-- `skill/versions/SKILL.md` (**markit-versions**) — "make versions of
+- `skill/versions/SKILL.md` (**markit-versions**): "make versions of
   X": generates standalone HTML variants, publishes them, opens the
   gallery. You pick. The apply button queues the port into the real
   project. Element picks inside a preview queue edits.
@@ -186,10 +184,10 @@ $XDG_STATE_HOME/markit/            (default ~/.local/state/markit/)
 Override the root with `--state-dir <dir>`. Serve projects by canonical
 path: a symlinked alias resolves to the same project id.
 
-## Zero-footprint guarantee
+### Zero footprint
 
-Serve, pick, queue, drain, done — zero files created or modified inside
-your project. No `.gitignore` entry needed. Check any time:
+Serve, pick, queue, drain, done: zero files inside your project change.
+No `.gitignore` entry needed. Check any time:
 
 ```sh
 git -C /path/to/project status --porcelain   # before
@@ -211,22 +209,19 @@ publish/gallery/preview injection. No browser needed.
 
 ## Manual verification
 
-The overlay is visual, so check it by hand against a fixture page
-outside this repo:
+The overlay is visual. Check it by hand against a fixture page outside
+this repo:
 
 1. Click the bookmarklet. Only the ball and Queue pill should show.
-   Click the ball and pick: an element with a unique id, one that needs
-   an `:nth-of-type` path, and one instance of a repeated component.
-   Each generated selector should match exactly the clicked element.
-   Queue two notes, reload, and confirm both persist and can be edited
-   or deleted from the Queue pill.
-2. Publish two variants. Open the gallery, swap versions, go
-   fullscreen, apply a version, pick an element inside a preview.
-   Tasks should carry `versionId` and the right `kind`. The stored
-   preview should be unchanged.
-3. Drain an apply-version task and a bogus-selector task. The first
-   should land in your project source and show `done`. The second
-   should show `failed` with its reason in the queue list.
+   Pick three elements: one with a unique id, one that needs an
+   `:nth-of-type` path, one from a repeated component. Each selector
+   should match exactly the clicked element. Queue two notes, reload,
+   confirm both persist.
+2. Publish two variants. Swap them in the gallery, go fullscreen,
+   apply one, pick an element inside a preview. Tasks should carry
+   `versionId`. The stored preview stays unchanged.
+3. Drain an apply-version task and a bogus-selector task. Expect
+   `done` for the first, `failed` with a reason for the second.
 
 ## Known limitations
 
