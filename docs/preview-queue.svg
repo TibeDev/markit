@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450" viewBox="0 0 800 450" font-family="system-ui, sans-serif">
+  <rect width="800" height="450" fill="#100E13"/>
+  <rect x="60" y="40" width="680" height="370" rx="16" fill="#1E1E24" stroke="#39363F"/>
+  <rect x="60" y="40" width="680" height="42" rx="16" fill="#26242C"/>
+  <rect x="60" y="66" width="680" height="16" fill="#26242C"/>
+  <circle cx="90" cy="61" r="6" fill="#F2B8B5"/><circle cx="112" cy="61" r="6" fill="#F9AB00"/><circle cx="134" cy="61" r="6" fill="#8FD694"/>
+  <rect x="170" y="50" width="300" height="22" rx="11" fill="#17151C"/>
+  <text x="186" y="65" font-size="12" fill="#A49DB0">localhost:5173 — Fern &amp; Field</text>
+  <rect x="84" y="102" width="632" height="284" rx="10" fill="#FFFFFF"/>
+  <text x="110" y="150" font-size="26" font-weight="700" fill="#14261A">Our plants</text>
+  <rect x="110" y="170" width="180" height="120" rx="10" fill="#F3EDF7"/>
+  <rect x="314" y="170" width="180" height="120" rx="10" fill="#F3EDF7"/>
+  <rect x="518" y="170" width="180" height="120" rx="10" fill="#F3EDF7"/>
+  <rect x="126" y="186" width="148" height="54" rx="8" fill="#D8CFE4"/>
+  <rect x="330" y="186" width="148" height="54" rx="8" fill="#D8CFE4"/>
+  <rect x="534" y="186" width="148" height="54" rx="8" fill="#D8CFE4"/>
+  <rect x="126" y="252" width="90" height="11" rx="5" fill="#B9B0C9"/>
+  <rect x="330" y="252" width="90" height="11" rx="5" fill="#B9B0C9"/>
+  <rect x="534" y="252" width="90" height="11" rx="5" fill="#B9B0C9"/>
+  <rect x="126" y="270" width="54" height="16" rx="8" fill="#14261A"/>
+  <rect x="330" y="270" width="54" height="16" rx="8" fill="#FF7A1A"/>
+  <g>
+    <rect x="392" y="112" width="330" height="218" rx="14" fill="#211F26" stroke="#39363F"/>
+    <text x="412" y="142" font-size="15" font-weight="700" fill="#FFDEA3">Queue</text>
+    <circle cx="472" cy="137" r="4" fill="#8FD694"/>
+    <text x="482" y="142" font-size="11" fill="#A49DB0">bridge connected</text>
+    <circle cx="650" cy="137" r="13" fill="#FFC46B"/>
+    <path d="M646 130 L646 144 L657 137 Z" fill="#4A2A00"/>
+    <circle cx="682" cy="137" r="13" fill="#2B2930" stroke="#49454F"/>
+    <path d="M677 132 L687 142 M687 132 L677 142" stroke="#E6E0E9" stroke-width="2"/>
+    <rect x="412" y="158" width="290" height="62" rx="10" fill="#17151C"/>
+    <rect x="424" y="168" width="52" height="18" rx="9" fill="#6B4300"/>
+    <text x="433" y="181" font-size="10" font-weight="700" fill="#FFDEA3">queued</text>
+    <text x="424" y="204" font-size="12" fill="#E6E0E9">Make the heading bigger</text>
+    <rect x="412" y="228" width="290" height="62" rx="10" fill="#17151C"/>
+    <rect x="424" y="238" width="66" height="18" rx="9" fill="#3F4A5C"/>
+    <text x="433" y="251" font-size="10" font-weight="700" fill="#D3E3F5">processing</text>
+    <text x="424" y="274" font-size="12" fill="#E6E0E9">Snake plant Buy button green</text>
+    <text x="412" y="316" font-size="11" fill="#A49DB0">Play starts the agent drain. Done tasks auto-clear.</text>
+  </g>
+  <rect x="512" y="346" width="112" height="34" rx="17" fill="#2B2930" stroke="#49454F"/>
+  <path d="M528 358 L528 372 M524 362 L532 362 M524 368 L532 368" stroke="#E6E0E9" stroke-width="2"/>
+  <text x="540" y="368" font-size="13" font-weight="600" fill="#E6E0E9">Queue · 2</text>
+  <circle cx="682" cy="363" r="22" fill="#FFC46B"/>
+  <path d="M674 351 L674 371 L680 366 L683.5 373.5 L687 372 L684.5 364.5 L690 364.5 Z" fill="#4A2A00"/>
+  <circle cx="700" cy="345" r="9" fill="#F2B8B5"/>
+  <text x="695" y="349" font-size="10" font-weight="700" fill="#601410">2</text>
+  <text x="60" y="438" font-size="13" fill="#A49DB0">Ball + queue pill watch counts; panel polls every 3s, no refresh needed.</text>
+</svg>

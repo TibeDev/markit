@@ -10,12 +10,13 @@ state lives outside it (see Storage).
 
 ## Preview
 
-Markit in action — screenshots live in `docs/` (drop captures there and
-uncomment the lines below):
+Markit in action (drawn mockups in `docs/`; swap in real captures anytime):
 
-<!-- ![Ball, queue pill and badge](docs/preview-queue.png) -->
-<!-- ![Edit popup anchored under a picked element](docs/preview-pick.png) -->
-<!-- ![Versions gallery with preview and apply](docs/preview-gallery.png) -->
+![Edit popup anchored under a picked element](docs/preview-pick.svg)
+
+![Ball, queue pill, badge and open queue panel](docs/preview-queue.svg)
+
+![Versions gallery with preview, fullscreen and apply](docs/preview-gallery.svg)
 
 Live feel: start the bridge (below), open the bookmarklet landing page,
 then click the demo page's ball and queue your first edit.
