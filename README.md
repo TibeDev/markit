@@ -12,11 +12,11 @@ state lives outside it (see Storage).
 
 Markit in action (drawn mockups in `docs/`; swap in real captures anytime):
 
-![Edit popup anchored under a picked element](docs/preview-pick.svg)
+![Picking an element inside a fullscreen version preview](docs/preview-pick.png)
 
 ![Ball, queue pill, badge and open queue panel](docs/preview-queue.svg)
 
-![Versions gallery with preview, fullscreen and apply](docs/preview-gallery.svg)
+![Versions gallery with preview, fullscreen and apply](docs/preview-gallery.png)
 
 Live feel: start the bridge (below), open the bookmarklet landing page,
 then click the demo page's ball and queue your first edit.
