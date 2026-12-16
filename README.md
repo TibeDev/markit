@@ -15,13 +15,7 @@ Vibe coded with AI coding agents, in the open.
 
 ![Picking an element inside a fullscreen version preview](docs/preview-pick.png)
 
-Click the ball, pick an element, click **Edit**, type a note, press
-`Enter`. The task lands in the queue.
-
 ![Versions gallery with preview, fullscreen and apply](docs/preview-gallery.png)
-
-Versions in the gallery. Pick inside a preview, or apply a whole version
-to the project.
 
 ## Code layout
 
