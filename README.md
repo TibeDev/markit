@@ -20,6 +20,18 @@ uncomment the lines below):
 Live feel: start the bridge (below), open the bookmarklet landing page,
 then click the demo page's ball and queue your first edit.
 
+## Code layout
+
+Vibe coded: built with AI coding agents, in the open.
+
+- `eq.js` — bridge server, CLI (`init`/`serve`/`drain`/`publish`/…),
+  task store, versions gallery. Start here.
+- `overlay.js` — the in-page UI (ball, pick popup, queue panel).
+  Served verbatim at `/inject.js`, re-read from disk per request.
+- `skill/` — agent skills: `markit` (drain), `markit-init` (project
+  setup), `markit-versions` (generate + publish variants, open gallery).
+- `test/eq.test.js` — `node --test`, built-ins only.
+
 ## Prerequisites
 
 - Node >= 18 (built-in modules only; no `npm install`, no dependencies)
