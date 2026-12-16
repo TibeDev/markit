@@ -1,0 +1,67 @@
+---
+name: markit-versions
+description: Make different versions/variants/alternatives of a UI piece the user asked for, publish each as a standalone preview to Markit, open the versions gallery for the user, and let them pick. Use when the user says "make versions of X", "show me a few takes on X", or asks for design alternatives to choose from.
+---
+
+# Markit — versions gallery flow
+
+Generate the variants, publish them to Markit's state dir (never into
+the project), then open the gallery so the user can compare and pick.
+
+## 1. Locate Markit and the project
+
+Use `$MARKIT_HOME` if set, else `~/Documents/Tools/markit`. Verify
+`$MARKIT_HOME/eq.js` exists; if not, ask the user where Markit lives.
+Project is `$PWD`. If this project was never initialized, run the
+`markit-init` skill first (or `node "$MARKIT_HOME/eq.js" init --project
+"$PWD"` now) and note the project id from its output:
+`markit initialized for <path> (<id>)`.
+
+## 2. Generate the variants
+
+Default to 3 versions unless the user specified a count. Each version:
+
+- one standalone HTML file, self-contained (inline `<style>`; CDN links
+  acceptable, never relative asset paths — they will not survive
+  publishing)
+- same content and purpose as what the user asked for, clearly
+  different visual direction per version
+- short label naming the direction (for example `Calm light`,
+  `Bold dark`, `Playful rounded`)
+
+Write files outside the project, e.g. `/tmp/opencode/markit-variants/`.
+
+## 3. Publish each version
+
+```sh
+node "$MARKIT_HOME/eq.js" publish --project "$PWD" --file /tmp/opencode/markit-variants/<file>.html --label "<label>"
+```
+
+`publish` copies the preview into the state dir and prints the version
+id. Keep the label ↔ id list for your final message. Publishing never
+touches project files; the stored preview stays read-only afterwards.
+
+## 4. Make sure the bridge is up, then open the gallery
+
+Check `curl -s http://127.0.0.1:7331/` (or the project's port if known).
+If the bridge is down, start it in the background:
+
+```sh
+node "$MARKIT_HOME/eq.js" serve --project "$PWD"
+```
+
+Then open the gallery for the user — this is the point of the flow:
+
+```sh
+xdg-open "http://127.0.0.1:7331/gallery?project=<projectId>"
+```
+
+## 5. Report
+
+Print the gallery URL, the labels you published, and how picking works:
+click a version button to preview, expand button for fullscreen,
+download/apply button queues applying that version to the project, and
+clicking elements inside a preview queues edit tasks for the agent.
+Applying happens when the queue drains (the `markit` skill or the
+queue panel's play button) — say so plainly if the user expects an
+instant change to the real project.

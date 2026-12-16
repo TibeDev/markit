@@ -1,0 +1,81 @@
+---
+name: markit
+description: Drain the markit task queue for this project (user-picked DOM edits and published version previews) one task at a time, in FIFO order. Use when the user says to drain/process the queue, apply queued element edits, or work through click-to-edit tasks.
+---
+
+# Markit — drain procedure
+
+The queue lives outside the project. Never write queue state, previews, or
+tool files into the target project.
+
+EQ_CLI is `node ~/Documents/Tools/markit/eq.js` (use the absolute path
+to `eq.js` in this tool folder if it was moved).
+
+## Drain
+
+1. Run `EQ_CLI drain --project "$PWD"`. It claims every `queued` task in
+   FIFO order and prints markdown task blocks (note, URL, full element
+   fingerprint). If it prints "No queued tasks to claim.", stop and say so.
+2. Work the claimed tasks strictly in the printed order, one at a time.
+   Single-writer rule: exactly one writer at a time, sequential only.
+   A later task touching the same file must be applied against the
+   already-edited file and re-verified there — never edit from parallel
+   or stale copies.
+3. For each task, locate the source element using the fingerprint hints,
+   in this order:
+   1. exact `selector` / `#id`
+   2. `data-*` attributes (`attrs`)
+   3. `text` snippet
+   4. `tag` + `classes`, then `path` / `rect` as a sanity check
+4. Confirm the match is unique in the source. If it is ambiguous or not
+   found, stop on that task: run
+   `EQ_CLI fail <taskId> --project "$PWD" --reason "<why>"` and move to
+   the next task. Never guess at a match.
+5. Apply the task: for `action: "edit"` apply the note; for
+   `action: "delete"` remove the element (see below). Then immediately mark the task:
+   `EQ_CLI done <taskId> --project "$PWD" --note "<short result>"` on
+   success, or the `fail` command from step 4 on failure. Only then move
+   to the next task.
+
+`action` handling (orthogonal to `kind`):
+
+- `action: "edit"` (default): apply the note/comment as below.
+- `action: "delete"`: remove the fingerprinted element from the source.
+  The note is the sentinel `Delete this element` — it carries no agent
+  instruction. Still verify the fingerprint match is unique first
+  (steps 3–4); if ambiguous or missing, `fail` loudly, never guess.
+
+`kind` handling (still applies on top of `action` in version context):
+
+- `edit` with no `versionId`: a normal edit on the real site. Apply the
+  note to the project source.
+- `edit` with a `versionId`: feedback on that published preview.
+  Regenerate the preview as a new standalone HTML file (see Versions)
+  and publish it as a new version. Do not edit the stored preview.
+- `apply-version` with an element: port the fingerprinted element
+  (structure and styles) from the stored preview into the real project
+  source. Verify uniqueness in the project source as usual.
+- `apply-version` with no element (gallery Apply button): port the
+  whole stored preview (`versionId`) into the real project, adapted to
+  the project stack/source. The stored preview is read-only source
+  material — never modify it. Then mark done.
+
+If a drain was interrupted, `EQ_CLI reset --project "$PWD"` returns
+`claimed` tasks to `queued` so they can be drained again.
+
+## Versions (design variants)
+
+When the user asks for versions/iterations of a screen or section:
+
+1. Write each variant as one self-contained HTML file under a temp path
+   OUTSIDE the project (for example `/tmp/opencode/<name>.html`). Inline
+   CSS/JS or use CDN URLs — relative asset paths break once published.
+2. Publish each variant:
+   `EQ_CLI publish --project "$PWD" --file <html> --label "<short label>"`
+   It prints the version id.
+3. Tell the user the gallery URL from the running bridge, e.g.
+   `http://127.0.0.1:7331/gallery?project=<projectId>` (the landing page
+   at `http://127.0.0.1:7331/` shows the project id and links there).
+   In the gallery the user can preview each version (fullscreen button),
+   click elements inside a preview to queue feedback (`edit`) tasks, or
+   use the Apply button to queue a whole-version `apply-version` task.
