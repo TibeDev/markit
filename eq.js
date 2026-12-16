@@ -405,6 +405,16 @@ function getVersion(ctx, id) {
   return { ...meta, previewPath };
 }
 
+function clearVersions(ctx) {
+  return withQueueLock(ctx, () => {
+    ensureProject(ctx);
+    const dir = versionsDir(ctx);
+    const entries = fs.readdirSync(dir);
+    for (const entry of entries) fs.rmSync(path.join(dir, entry), { recursive: true, force: true });
+    return entries.length;
+  });
+}
+
 function publishVersion(ctx, input) {
   const label = input && typeof input.label === 'string' ? input.label.trim() : '';
   if (!label) throw httpError(400, 'label required');
@@ -850,7 +860,7 @@ function printUsage() {
     '  fail <taskId> --project <path> --reason "..."',
     '  reset --project <path>',
     '  publish --project <path> --file <html> --label "..." [--note "..."]',
-    '  versions --project <path>',
+    '  versions --project <path> [--clear]',
   ].join('\n'));
 }
 
@@ -1024,6 +1034,11 @@ function runCli(argv) {
     }
     case 'versions': {
       const ctx = requireCtx();
+      if (opts.clear === true) {
+        const n = clearVersions(ctx);
+        console.log('Cleared ' + n + ' version' + (n === 1 ? '' : 's') + '.');
+        return 0;
+      }
       const versions = listVersions(ctx);
       if (!versions.length) {
         console.log('No versions published.');
@@ -1062,5 +1077,6 @@ module.exports = {
   editTaskNote,
   deleteTask,
   publishVersion,
+  clearVersions,
   listVersions,
 };

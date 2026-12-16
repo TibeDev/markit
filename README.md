@@ -166,12 +166,16 @@ The skill enforces three rules:
 ## Versions
 
 ```sh
+$EQ versions --clear --project "$PWD"
 $EQ publish --project "$PWD" --file /tmp/opencode/variant-a.html --label "Variant A"
 $EQ versions --project "$PWD"
 ```
 
-`publish` copies a standalone HTML preview into the state dir, never into
-your project, and prints its version id. Write variants as single
+`versions --clear` removes previously published versions from the state
+dir. The `markit-versions` skill runs it before each new batch, so the
+gallery only shows the latest run. `publish` copies a standalone HTML
+preview into the state dir, never into your project, and prints its
+version id. Write variants as single
 self-contained HTML files in a temp folder outside the project. Relative
 asset paths will not survive publishing.
 
@@ -197,7 +201,7 @@ directory, for example `~/.config/opencode/skills/`.
 | --- | --- | --- |
 | **markit** | `skill/SKILL.md` | Drains the queue. Claims tasks in order, applies each, marks done or failed. |
 | **markit-init** | `skill/init/SKILL.md` | Sets Markit up for a project: runs `eq init`, installs the drain skill, and hands back the snippet to paste. Nothing lands in the project. |
-| **markit-versions** | `skill/versions/SKILL.md` | "Make versions of X": generates standalone HTML variants, publishes them, opens the gallery. You pick. The apply button queues the port into the real project. Element picks inside a preview queue edits. |
+| **markit-versions** | `skill/versions/SKILL.md` | "Make versions of X": clears old versions, generates standalone HTML variants, publishes the new batch, opens the gallery. You pick. The apply button queues the port into the real project. Element picks inside a preview queue edits. |
 
 ## Storage
 

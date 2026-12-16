@@ -580,6 +580,16 @@ test('versions: publish copies preview + meta, list order, CLI publish/versions'
 
   const r2 = runCli(['versions', '--project', project, '--state-dir', stateDir]);
   assert.ok(r2.stdout.indexOf(id1) < r2.stdout.indexOf(meta2.id));
+
+  const rc = runCli(['versions', '--clear', '--project', project, '--state-dir', stateDir]);
+  assert.equal(rc.status, 0, rc.stderr);
+  assert.match(rc.stdout, /Cleared 2 versions\./);
+  assert.deepEqual(eq.listVersions(ctx), []);
+  assert.equal(fs.existsSync(path.join(ctx.projectDir, 'versions', id1)), false);
+  assert.equal(fs.existsSync(path.join(ctx.projectDir, 'versions', meta2.id)), false);
+  assert.ok(!fs.existsSync(path.join(project, 'versions')));
+  const meta3 = eq.publishVersion(ctx, { file: f1, label: 'Fresh' });
+  assert.deepEqual(eq.listVersions(ctx).map((v) => v.id), [meta3.id]);
 });
 
 test('preview route injects overlay unless raw=1; gallery renders; version task persists versionId/kind', async () => {

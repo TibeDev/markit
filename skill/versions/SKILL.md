@@ -1,6 +1,6 @@
 ---
 name: markit-versions
-description: Make different versions/variants/alternatives of a UI piece the user asked for, publish each as a standalone preview to Markit, open the versions gallery for the user, and let them pick. Use when the user says "make versions of X", "show me a few takes on X", or asks for design alternatives to choose from.
+description: Make different versions/variants/alternatives of a UI piece the user asked for, replacing previously published versions, publish each as a standalone preview to Markit, open the versions gallery for the user, and let them pick. Use when the user says "make versions of X", "show me a few takes on X", or asks for design alternatives to choose from.
 ---
 
 # Markit — versions gallery flow
@@ -32,15 +32,25 @@ Default to 3 versions unless the user specified a count. Each version:
 
 Write files outside the project, e.g. `/tmp/opencode/markit-variants/`.
 
-## 3. Publish each version
+## 3. Clear old versions and publish the new batch
+
+First remove the versions published by previous runs, so the gallery shows
+only this batch:
+
+```sh
+node "${MARKIT_HOME:-$HOME/Documents/Tools/markit}/eq.js" versions --clear --project "${EQ_PROJECT:-$PWD}"
+```
+
+Then publish each new version:
 
 ```sh
 node "${MARKIT_HOME:-$HOME/Documents/Tools/markit}/eq.js" publish --project "${EQ_PROJECT:-$PWD}" --file /tmp/opencode/markit-variants/<file>.html --label "<label>"
 ```
 
 `publish` copies the preview into the state dir and prints the version
-id. Keep the label ↔ id list for your final message. Publishing never
-touches project files; the stored preview stays read-only afterwards.
+id. Keep the label ↔ id list for your final message. Clearing and
+publishing touch only the state dir, never project files; the stored
+preview stays read-only afterwards.
 
 ## 4. Make sure the bridge is up, then open the gallery
 
