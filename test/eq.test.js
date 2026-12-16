@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { spawnSync } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const eq = require('../eq.js');
 
 const EQ = path.join(__dirname, '..', 'eq.js');
@@ -84,10 +84,25 @@ test('init registers project in state only, writes nothing into project', () => 
   const r = runCli(['init', '--project', project, '--state-dir', stateDir, '--origin', 'http://localhost:5173/']);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /markit initialized/);
+  assert.ok(r.stdout.includes('serve: node ' + EQ + ' serve --project ' + ctx.projectPath + ' --state-dir ' + ctx.stateDir + ' --port 7331'));
+  assert.ok(r.stdout.includes('snippet: <script src="http://127.0.0.1:7331/inject.js?project=' + ctx.projectId + '"></script>'));
+  assert.ok(!r.stdout.includes('bookmarklet'));
   assert.deepEqual(fs.readdirSync(project).sort(), before);
   const meta = JSON.parse(fs.readFileSync(path.join(ctx.projectDir, 'project.json'), 'utf8'));
   assert.equal(meta.origin, 'http://localhost:5173');
   assert.equal(meta.id, ctx.projectId);
+});
+
+test('EQ_STATE_DIR overrides the default state root', () => {
+  const { project, stateDir } = setup();
+  const prev = process.env.EQ_STATE_DIR;
+  process.env.EQ_STATE_DIR = stateDir;
+  try {
+    assert.equal(eq.createContext(project).stateDir, path.resolve(stateDir));
+  } finally {
+    if (prev === undefined) delete process.env.EQ_STATE_DIR;
+    else process.env.EQ_STATE_DIR = prev;
+  }
 });
 
 test('CRUD round-trip persists to disk', () => {
@@ -267,14 +282,13 @@ test('HTTP queue CRUD + validation + wrong project + claimed patch/delete', asyn
   });
 });
 
-test('HTTP landing bookmarklet, inject.js, CORS preflight', async () => {
+test('HTTP landing snippet, inject.js, CORS preflight', async () => {
   const { ctx } = setup();
   await withServer(ctx, async (base, port) => {
     let r = await req(base, 'GET', '/');
     assert.equal(r.status, 200);
-    assert.ok(r.text.includes('javascript:'));
-    assert.ok(r.text.includes('/inject.js?project=' + ctx.projectId));
-    assert.ok(r.text.includes('127.0.0.1:' + port));
+    assert.ok(!r.text.includes('javascript:'));
+    assert.ok(r.text.includes('&lt;script src=&quot;http://127.0.0.1:' + port + '/inject.js?project=' + ctx.projectId + '&quot;&gt;&lt;/script&gt;'));
 
     r = await req(base, 'GET', '/inject.js?project=' + ctx.projectId);
     assert.equal(r.status, 200);
@@ -315,7 +329,7 @@ test('HTTP landing bookmarklet, inject.js, CORS preflight', async () => {
 
 test('drain endpoint: 403 without header, 409 without command, 202 with drainCmd', async () => {
   const prevEnv = process.env.EQ_DRAIN_CMD;
-  delete process.env.EQ_DRAIN_CMD;
+  process.env.EQ_DRAIN_CMD = '';
   try {
     const { ctx } = setup();
     await withServer(ctx, async (base) => {
@@ -350,6 +364,195 @@ test('drain endpoint: 403 without header, 409 without command, 202 with drainCmd
     const d = await r.json();
     assert.equal(d.started, true);
   });
+});
+
+test('bridge accepts origin configured by init, rejects other origins', async () => {
+  const { project, stateDir, ctx } = setup();
+  const r = runCli(['init', '--project', project, '--state-dir', stateDir, '--origin', 'http://dev.test:5173/path']);
+  assert.equal(r.status, 0, r.stderr);
+  await withServer(ctx, async (base) => {
+    const url = base + '/api/projects/' + ctx.projectId + '/queue';
+    let res = await fetch(url, { headers: { Origin: 'http://dev.test:5173' } });
+    assert.equal(res.status, 200);
+    res = await fetch(url, { headers: { Origin: 'http://other.test:5173' } });
+    assert.equal(res.status, 403);
+  });
+});
+
+test('drain defaults to opencode on PATH when EQ_DRAIN_CMD is unset', async () => {
+  const { root, project, ctx } = setup();
+  const bin = path.join(root, 'bin');
+  fs.mkdirSync(bin);
+  const out = path.join(root, 'agent-out.txt');
+  const agent = path.join(bin, 'opencode');
+  fs.writeFileSync(
+    agent,
+    '#!/bin/sh\n' +
+      'printf "%s\\n" "$@" > "$MARKIT_TEST_AGENT_OUT"\n' +
+      'printf "%s\\n" "$PWD" >> "$MARKIT_TEST_AGENT_OUT"\n'
+  );
+  fs.chmodSync(agent, 0o755);
+  const prevEnv = process.env.EQ_DRAIN_CMD;
+  const prevPath = process.env.PATH;
+  const prevOut = process.env.MARKIT_TEST_AGENT_OUT;
+  delete process.env.EQ_DRAIN_CMD;
+  process.env.PATH = bin + path.delimiter + prevPath;
+  process.env.MARKIT_TEST_AGENT_OUT = out;
+  try {
+    await withServer(ctx, async (base) => {
+      const res = await fetch(base + '/api/projects/' + ctx.projectId + '/drain', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-EQ-Drain': 'start' },
+        body: '{}',
+      });
+      assert.equal(res.status, 202);
+      let raw = null;
+      for (let i = 0; i < 100 && raw === null; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        try {
+          raw = fs.readFileSync(out, 'utf8');
+        } catch {}
+      }
+      assert.ok(raw, 'default agent ran');
+      assert.deepEqual(raw.trimEnd().split('\n'), [
+        'run',
+        '--auto',
+        'Drain the markit queue for this project',
+        ctx.projectPath,
+      ]);
+    });
+  } finally {
+    if (prevEnv === undefined) delete process.env.EQ_DRAIN_CMD;
+    else process.env.EQ_DRAIN_CMD = prevEnv;
+    process.env.PATH = prevPath;
+    if (prevOut === undefined) delete process.env.MARKIT_TEST_AGENT_OUT;
+    else process.env.MARKIT_TEST_AGENT_OUT = prevOut;
+  }
+});
+
+test('init persists any custom agent command and bridge runs it', async () => {
+  const { root, project, stateDir, ctx } = setup();
+  const out = path.join(root, 'custom-agent.json');
+  const script = path.join(root, 'custom-agent.js');
+  fs.writeFileSync(
+    script,
+    'require("node:fs").writeFileSync(' +
+      JSON.stringify(out) +
+      ', JSON.stringify({argv:process.argv.slice(2),project:process.env.EQ_PROJECT,state:process.env.EQ_STATE_DIR,cwd:process.cwd()}))'
+  );
+  const cmd = JSON.stringify(process.execPath) + ' ' + JSON.stringify(script) + ' --run-queue';
+  const r = runCli(['init', '--project', project, '--state-dir', stateDir, '--drain-cmd', cmd]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.stdout.includes('drain: ' + cmd));
+  const meta = JSON.parse(fs.readFileSync(path.join(ctx.projectDir, 'project.json'), 'utf8'));
+  assert.equal(meta.drainCmd, cmd);
+
+  const prevEnv = process.env.EQ_DRAIN_CMD;
+  delete process.env.EQ_DRAIN_CMD;
+  try {
+    await withServer(ctx, async (base) => {
+      const res = await fetch(base + '/api/projects/' + ctx.projectId + '/drain', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-EQ-Drain': 'start' },
+        body: '{}',
+      });
+      assert.equal(res.status, 202);
+      let raw = null;
+      for (let i = 0; i < 100 && raw === null; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        try {
+          raw = fs.readFileSync(out, 'utf8');
+        } catch {}
+      }
+      assert.ok(raw, 'custom agent ran');
+      const seen = JSON.parse(raw);
+      assert.deepEqual(seen.argv, ['--run-queue']);
+      assert.equal(seen.project, ctx.projectPath);
+      assert.equal(seen.state, ctx.stateDir);
+      assert.equal(seen.cwd, ctx.projectPath);
+    });
+
+    process.env.EQ_DRAIN_CMD = '';
+    await withServer(ctx, async (base) => {
+      const res = await fetch(base + '/api/projects/' + ctx.projectId + '/drain', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-EQ-Drain': 'start' },
+        body: '{}',
+      });
+      assert.equal(res.status, 409);
+      const d = await res.json();
+      assert.ok(d.prompt);
+    });
+  } finally {
+    if (prevEnv === undefined) delete process.env.EQ_DRAIN_CMD;
+    else process.env.EQ_DRAIN_CMD = prevEnv;
+  }
+});
+
+test('drain child inherits state dir and CLI path', async () => {
+  const { root, ctx } = setup();
+  const out = path.join(root, 'drain-env.json');
+  const script = path.join(root, 'drain-env.js');
+  fs.writeFileSync(
+    script,
+    'require("node:fs").writeFileSync(' +
+      JSON.stringify(out) +
+      ', JSON.stringify({cli:process.env.EQ_CLI,project:process.env.EQ_PROJECT,projectId:process.env.EQ_PROJECT_ID,state:process.env.EQ_STATE_DIR,cwd:process.cwd()}))'
+  );
+  ctx.drainCmd = JSON.stringify(process.execPath) + ' ' + JSON.stringify(script);
+  await withServer(ctx, async (base) => {
+    const res = await fetch(base + '/api/projects/' + ctx.projectId + '/drain', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-EQ-Drain': 'start' },
+      body: '{}',
+    });
+    assert.equal(res.status, 202);
+    let raw = null;
+    for (let i = 0; i < 100 && raw === null; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      try {
+        raw = fs.readFileSync(out, 'utf8');
+      } catch {}
+    }
+    assert.ok(raw, 'drain child wrote env');
+    const seen = JSON.parse(raw);
+    assert.equal(seen.cli, EQ);
+    assert.equal(seen.project, ctx.projectPath);
+    assert.equal(seen.projectId, ctx.projectId);
+    assert.equal(seen.state, ctx.stateDir);
+    assert.equal(seen.cwd, ctx.projectPath);
+  });
+});
+
+test('stale queue lock is recovered', () => {
+  const { ctx } = setup();
+  const lock = path.join(ctx.projectDir, 'queue.json.lock');
+  fs.mkdirSync(ctx.projectDir, { recursive: true });
+  fs.writeFileSync(lock, '999999');
+  const old = new Date(Date.now() - 10000);
+  fs.utimesSync(lock, old, old);
+  const task = eq.createTask(ctx, { note: 'after crash', element: { selector: '#x' } });
+  assert.equal(task.status, 'queued');
+  assert.equal(fs.existsSync(lock), false);
+});
+
+test('concurrent CLI writers do not lose queued tasks', async () => {
+  const { project, stateDir, ctx } = setup();
+  const mod = path.join(__dirname, '..', 'eq.js');
+  const code =
+    'const eq=require(' + JSON.stringify(mod) + ');' +
+    'const ctx=eq.createContext(process.argv[1],process.argv[2]);' +
+    'const tag=process.argv[3];' +
+    'for(let i=0;i<10;i++)eq.createTask(ctx,{note:tag+i,element:{selector:"#"+tag+i}});';
+  const run = (tag) =>
+    new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, ['-e', code, project, stateDir, tag], { stdio: 'inherit' });
+      child.on('error', reject);
+      child.on('close', (c) => (c === 0 ? resolve() : reject(new Error('worker exit ' + c))));
+    });
+  await Promise.all([run('a'), run('b')]);
+  assert.equal(eq.loadQueue(ctx).length, 20);
+  assert.equal(fs.existsSync(path.join(ctx.projectDir, 'queue.json.lock')), false);
 });
 
 test('versions: publish copies preview + meta, list order, CLI publish/versions', () => {

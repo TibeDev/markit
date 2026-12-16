@@ -8,14 +8,21 @@ description: Drain the markit task queue for this project (user-picked DOM edits
 The queue lives outside the project. Never write queue state, previews, or
 tool files into the target project.
 
-EQ_CLI is `node ~/Documents/Tools/markit/eq.js` (use the absolute path
-to `eq.js` in this tool folder if it was moved).
+The bridge sets `EQ_CLI`, `EQ_PROJECT` and `EQ_STATE_DIR` for spawned
+drains. Run commands from the project root; each example resolves the
+same defaults inline when those variables are absent. If `EQ_STATE_DIR`
+is not set and the bridge used a custom state dir, add
+`--state-dir <dir>`.
 
 ## Drain
 
-1. Run `EQ_CLI drain --project "$PWD"`. It claims every `queued` task in
-   FIFO order and prints markdown task blocks (note, URL, full element
-   fingerprint). If it prints "No queued tasks to claim.", stop and say so.
+1. Run:
+   ```sh
+   node "${EQ_CLI:-${MARKIT_HOME:-$HOME/Documents/Tools/markit}/eq.js}" drain --project "${EQ_PROJECT:-$PWD}"
+   ```
+   It claims every `queued` task in FIFO order and prints markdown task
+   blocks (note, URL, full element fingerprint). If it prints "No queued
+   tasks to claim.", stop and say so.
 2. Work the claimed tasks strictly in the printed order, one at a time.
    Single-writer rule: exactly one writer at a time, sequential only.
    A later task touching the same file must be applied against the
@@ -29,13 +36,17 @@ to `eq.js` in this tool folder if it was moved).
    4. `tag` + `classes`, then `path` / `rect` as a sanity check
 4. Confirm the match is unique in the source. If it is ambiguous or not
    found, stop on that task: run
-   `EQ_CLI fail <taskId> --project "$PWD" --reason "<why>"` and move to
-   the next task. Never guess at a match.
+   ```sh
+   node "${EQ_CLI:-${MARKIT_HOME:-$HOME/Documents/Tools/markit}/eq.js}" fail <taskId> --project "${EQ_PROJECT:-$PWD}" --reason "<why>"
+   ```
+   and move to the next task. Never guess at a match.
 5. Apply the task: for `action: "edit"` apply the note; for
    `action: "delete"` remove the element (see below). Then immediately mark the task:
-   `EQ_CLI done <taskId> --project "$PWD" --note "<short result>"` on
-   success, or the `fail` command from step 4 on failure. Only then move
-   to the next task.
+   ```sh
+   node "${EQ_CLI:-${MARKIT_HOME:-$HOME/Documents/Tools/markit}/eq.js}" done <taskId> --project "${EQ_PROJECT:-$PWD}" --note "<short result>"
+   ```
+   on success, or the `fail` command from step 4 on failure. Only then
+   move to the next task.
 
 `action` handling (orthogonal to `kind`):
 
@@ -60,8 +71,9 @@ to `eq.js` in this tool folder if it was moved).
   the project stack/source. The stored preview is read-only source
   material — never modify it. Then mark done.
 
-If a drain was interrupted, `EQ_CLI reset --project "$PWD"` returns
-`claimed` tasks to `queued` so they can be drained again.
+If a drain was interrupted, run
+`node "${EQ_CLI:-${MARKIT_HOME:-$HOME/Documents/Tools/markit}/eq.js}" reset --project "${EQ_PROJECT:-$PWD}"`
+to return `claimed` tasks to `queued` so they can be drained again.
 
 ## Versions (design variants)
 
@@ -71,7 +83,7 @@ When the user asks for versions/iterations of a screen or section:
    OUTSIDE the project (for example `/tmp/opencode/<name>.html`). Inline
    CSS/JS or use CDN URLs — relative asset paths break once published.
 2. Publish each variant:
-   `EQ_CLI publish --project "$PWD" --file <html> --label "<short label>"`
+   `node "${EQ_CLI:-${MARKIT_HOME:-$HOME/Documents/Tools/markit}/eq.js}" publish --project "${EQ_PROJECT:-$PWD}" --file <html> --label "<short label>"`
    It prints the version id.
 3. Tell the user the gallery URL from the running bridge, e.g.
    `http://127.0.0.1:7331/gallery?project=<projectId>` (the landing page

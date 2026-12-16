@@ -1,99 +1,149 @@
 # Markit
 
-Click an element on your dev site, type a note, queue it. An agent drains
-the queue and applies the edits in order.
+Point at an element on your dev site. Queue the edit or deletion. Let your
+coding agent apply it.
 
-Markit also publishes standalone HTML design variants. Preview them in a
-gallery, then queue feedback from inside a preview.
+Markit puts a tiny overlay on your local dev page. Click any element, add a
+note or mark it for deletion, and the task lands in a local queue. Your
+coding agent drains the queue in order, re-verifies every selector, and
+applies the change.
 
-Nothing is ever created or modified inside your project. All state lives
-outside it. See [Storage](#storage).
+Markit also publishes standalone HTML design variants to a gallery. Preview
+them side by side, pick an element inside a preview, or queue applying a
+variant to your project.
+
+State lives outside your project. The only project change is one `<script>`
+line pasted into your site. See [Storage](#storage).
 
 Vibe coded with AI coding agents, in the open.
 
 ## Preview
 
-![Picking an element inside a fullscreen version preview](docs/preview-pick.png)
+Pick elements on your dev site, manage the queue from the overlay, and
+review generated variants in the gallery.
 
-![Versions gallery with preview, fullscreen and apply](docs/preview-gallery.png)
+![Picking a heading on a dev site with Markit active](docs/preview-pick.png)
 
-## Code layout
+| Queue panel | Versions gallery |
+| --- | --- |
+| ![Queue panel with queued edits, edit and delete actions, and the play button](docs/preview-queue.png) | ![Versions gallery showing three variants and the apply button](docs/preview-gallery.png) |
 
-- `eq.js`: bridge server, CLI, task store, versions gallery. Start here.
-- `overlay.js`: the in-page UI (ball, pick popup, queue panel). Served at
-  `/inject.js`, re-read from disk on every request.
-- `skill/`: agent skills for drain, project setup, and versions.
-- `test/eq.test.js`: `node --test`, built-ins only.
-
-## Start
+## Quick start
 
 Needs Node >= 18. No dependencies, no `npm install`.
 
-Register the project first. `init` writes to Markit's state dir only.
-Nothing goes into your project. It prints the next commands:
+### 1. Register your project
+
+`init` writes to Markit's state dir only. Nothing goes into your project.
 
 ```sh
-node ~/Documents/Tools/markit/eq.js init --project /absolute/path/to/project --origin http://localhost:5173
+node ~/Documents/Tools/markit/eq.js init \
+  --project /absolute/path/to/project \
+  --origin http://localhost:5173
 ```
 
-`--origin` is optional. It remembers your dev-server origin.
+`--origin` is optional. The bridge accepts loopback origins by default; set
+this when your dev server uses another origin.
 
-Then start the bridge, one per project:
+To configure the queue panel's play button, add
+`--drain-cmd '<command>'` to `init`. Any agent CLI or shell command works,
+for example `--drain-cmd 'claude -p "Drain the markit queue for this project"'`.
+See [Drain command](#drain-command).
+
+### 2. Start the bridge
+
+One bridge per project:
 
 ```sh
-node ~/Documents/Tools/markit/eq.js serve --project /absolute/path/to/project
+node ~/Documents/Tools/markit/eq.js serve \
+  --project /absolute/path/to/project
 ```
 
 The bridge binds `127.0.0.1:7331` only. Use `--port 7332` for a second
 bridge. If the port is taken, the bridge exits with an error.
 
-Open `http://127.0.0.1:7331/` and drag the **markit** link to your
-bookmarks bar. Each project gets its own bookmarklet, because the project
-id is embedded in it.
+### 3. Paste one line into your site
 
-### Auto-appear (optional)
-
-Add one line before `</body>` in your site's HTML entry and the ball
-shows on every page load, no bookmarklet click needed:
+Add this before `</body>` in your site's HTML entry. The landing page at
+`http://127.0.0.1:7331/` shows the exact line with your project id filled in:
 
 ```html
 <script src="http://127.0.0.1:7331/inject.js?project=<projectId>"></script>
 ```
 
-This line is committed to your repo. Skip it for a zero-footprint
-install. If the bridge is down, the script fails to load and the page is
-unaffected. The demo site next to this tool (`../test-site/`) uses this
-install.
+Each project gets its own snippet because the project id is embedded in it.
+This line is committed to your repo. If the bridge is down, the script fails
+to load and your page is unaffected. The demo site next to this tool
+(`../test-site/`) uses this install.
 
 ## How queueing works
 
-1. On your dev page, click the bookmarklet. A ball appears at the
-   bottom-right, with a **Queue** pill showing the queued count. Click
-   the bookmarklet again to remove it. It sits in a shadow DOM host, so
-   page CSS cannot restyle it.
-2. Click the ball to arm picking. Click it again, or press `Esc`, to
-   disarm. Hover highlights an element. Click it, and a popup appears
-   under it with two options: **Edit** and **Delete**. Markit captures a
-   fingerprint of the element silently: a unique `#id`, or a path with
-   `:nth-of-type` segments. With the popup open, `Esc` cancels and goes
-   back to picking.
-3. **Delete** queues removal of the element at once, no comment needed.
-   **Edit** opens a text area. Type a short note ("make the heading
-   red") and press `Enter` to queue it. `Shift+Enter` adds a newline.
-   `Esc` cancels back to picking. You can pick the next element right
-   away. No agent involved yet.
-4. Click the **Queue** pill to open the task list. The play button starts
-   the agent drain (see below). Edit or delete queued tasks there.
-   Failed tasks stay visible with the agent's reason.
+1. **Pick.** A ball appears at the bottom-right, next to a **Queue** pill
+   showing the task count. It lives in a shadow DOM host, so page CSS cannot
+   restyle it. Click the ball to arm picking. Click it again, or press `Esc`,
+   to disarm. Hover highlights the element and shows its selector.
+2. **Choose.** Click an element. A popup opens with **Edit** and **Delete**.
+   Markit fingerprints the element silently: a unique `#id`, or a path with
+   `:nth-of-type` segments. With the popup open, `Esc` cancels back to
+   picking.
+3. **Queue.** **Delete** queues removal at once, with no comment needed.
+   **Edit** opens a text area: type a short note and press `Enter` to queue
+   it. `Shift+Enter` adds a newline; `Esc` cancels back to picking. You can
+   pick the next element right away. No agent is involved yet.
+4. **Review.** Click the **Queue** pill to open the task list. Edit or delete
+   queued tasks there. The play button starts the agent drain. Failed tasks
+   stay visible with the agent's reason.
 
-If the bridge is down, the count shows 0 and your typed note and
-selection are kept, with an error. Press `Enter` again once the bridge
-is back. Tasks persist across page reloads and bridge restarts.
+If the bridge is down, the count shows 0. Your typed note and selection are
+kept, and an error is shown. Press `Enter` again once the bridge is back.
+Tasks persist across page reloads and bridge restarts.
 
-## Drain the queue
+## Drain command
 
-Tell your agent to drain the queue. The skill in `skill/SKILL.md` spells
-out the procedure. Copy or link it into your agent's skills folder.
+The queue panel's play button runs a shell command with the project root as
+its working directory. The spawned command sees:
+
+- `EQ_CLI`: absolute path to `eq.js`
+- `EQ_PROJECT`: canonical project path
+- `EQ_PROJECT_ID`: project id
+- `EQ_STATE_DIR`: Markit state dir
+
+Concurrent starts are refused.
+
+The play button resolves its command in this order:
+
+1. `EQ_DRAIN_CMD` environment variable, when set. An empty value disables
+   auto-launch.
+2. The command saved by `init --drain-cmd '<command>'` in `project.json`.
+3. `opencode run --auto "Drain the markit queue for this project"`, when
+   `opencode` is on your `PATH`.
+
+If none is available, the play button copies a drain prompt to your
+clipboard instead.
+
+Set or override the command:
+
+```sh
+# Persist a command for one project
+node ~/Documents/Tools/markit/eq.js init \
+  --project "$PWD" \
+  --drain-cmd 'claude -p "Drain the markit queue for this project"'
+
+# Override per bridge
+EQ_DRAIN_CMD='opencode run --auto "Drain the markit queue for this project"' \
+  node ~/Documents/Tools/markit/eq.js serve --project "$PWD"
+
+# Disable auto-launch; copy the prompt only
+EQ_DRAIN_CMD='' node ~/Documents/Tools/markit/eq.js serve --project "$PWD"
+```
+
+Only set a drain command if you accept unattended local edits: any local page
+that knows the project id could trigger it.
+
+## Agent commands
+
+Tell your agent to drain the queue. The skill in `skill/SKILL.md` spells out
+the procedure. Copy or link it into your agent's skills folder.
 
 ```sh
 EQ="node ~/Documents/Tools/markit/eq.js"
@@ -105,25 +155,13 @@ $EQ status  --project "$PWD"                  # counts per status
 $EQ list    --project "$PWD"                  # readable task table
 ```
 
-One-click start: restart the bridge with a drain command set, and the
-queue panel's play button runs it (working directory = project root,
-`EQ_PROJECT` and `EQ_PROJECT_ID` in env, concurrent starts refused):
+The skill enforces three rules:
 
-```sh
-EQ_DRAIN_CMD='opencode run --auto "Drain the markit queue for this project"' \
-  node ~/Documents/Tools/markit/eq.js serve --project "$PWD"
-```
-
-Any shell command works. Without `EQ_DRAIN_CMD`, the play button copies
-a drain prompt to your clipboard instead.
-
-Only set a drain command if you accept unattended local edits: any local
-page that knows the project id could trigger it.
-
-The skill enforces three rules: one writer at a time, strict order, and
-re-verify every element against current source (exact selector or id,
-then `data-*`, then text, then tag and classes). Ambiguous or missing
-matches are marked `failed` with a reason. Never guessed.
+1. One writer at a time.
+2. Strict queue order.
+3. Re-verify every element against current source: exact selector or id,
+   then `data-*`, then text, then tag and classes. Ambiguous or missing
+   matches are marked `failed` with a reason. Never guessed.
 
 ## Versions
 
@@ -132,56 +170,56 @@ $EQ publish --project "$PWD" --file /tmp/opencode/variant-a.html --label "Varian
 $EQ versions --project "$PWD"
 ```
 
-`publish` copies a standalone HTML preview into the state dir, never
-into your project, and prints its version id. Write variants as single
+`publish` copies a standalone HTML preview into the state dir, never into
+your project, and prints its version id. Write variants as single
 self-contained HTML files in a temp folder outside the project. Relative
 asset paths will not survive publishing.
 
-Gallery: `http://127.0.0.1:7331/gallery?project=<projectId>`, linked
-from the landing page. Version buttons swap the preview. The newest
-version is selected first. The expand button goes fullscreen. The
-download button queues applying the picked version to your project.
+Open the gallery at
+`http://127.0.0.1:7331/gallery?project=<projectId>` (also linked from the
+landing page).
 
-Previews get the overlay too, so picking inside a preview works like
-picking on the real site. Those tasks carry the `versionId`. Applying a
-version never changes the stored preview. The agent reads it and ports
-the element into your project.
+- Version buttons swap the preview. The newest version is selected first.
+- The expand button opens the preview fullscreen.
+- The download button queues applying the picked version to your project.
+
+Previews get the overlay too, so picking inside a preview works like picking
+on the real site. Those tasks carry the `versionId`. Applying a version never
+changes the stored preview. The agent reads the preview and ports the element
+into your project.
 
 ## Agent skills
 
 Three skills ship in `skill/`. Copy the folders into your agent's skills
 directory, for example `~/.config/opencode/skills/`.
 
-- `skill/SKILL.md` (**markit**): drains the queue. Claim tasks in
-  order, apply each, mark done or failed.
-- `skill/init/SKILL.md` (**markit-init**): sets Markit up for a
-  project: runs `eq init`, adds `.markit/` to `.gitignore` in git repos,
-  installs the drain skill. Nothing lands in the project except that one
-  `.gitignore` line.
-- `skill/versions/SKILL.md` (**markit-versions**): "make versions of
-  X": generates standalone HTML variants, publishes them, opens the
-  gallery. You pick. The apply button queues the port into the real
-  project. Element picks inside a preview queue edits.
+| Skill | File | What it does |
+| --- | --- | --- |
+| **markit** | `skill/SKILL.md` | Drains the queue. Claims tasks in order, applies each, marks done or failed. |
+| **markit-init** | `skill/init/SKILL.md` | Sets Markit up for a project: runs `eq init`, installs the drain skill, and hands back the snippet to paste. Nothing lands in the project. |
+| **markit-versions** | `skill/versions/SKILL.md` | "Make versions of X": generates standalone HTML variants, publishes them, opens the gallery. You pick. The apply button queues the port into the real project. Element picks inside a preview queue edits. |
 
 ## Storage
 
-```
+```text
 $XDG_STATE_HOME/markit/            (default ~/.local/state/markit/)
-  <projectId>/                            first 16 hex chars of SHA-256 of the
-                                          canonical project path
-    project.json                          { id, path, origin? }
-    queue.json                            task array, written atomically
-    versions/<versionId>/preview.html     published preview, verbatim
-    versions/<versionId>/meta.json        id, label, createdAt, sourceFilename, note
+  <projectId>/                      first 16 hex chars of SHA-256 of the
+                                    canonical project path
+    project.json                    { id, path, origin?, drainCmd? }
+    queue.json                      task array, written atomically
+    versions/<versionId>/preview.html   published preview, verbatim
+    versions/<versionId>/meta.json      id, label, createdAt, sourceFilename, note
 ```
 
-Override the root with `--state-dir <dir>`. Serve projects by canonical
-path: a symlinked alias resolves to the same project id.
+Override the root with `--state-dir <dir>` or `EQ_STATE_DIR`. Spawned drain
+commands get the same state dir in `EQ_STATE_DIR`. Serve projects by
+canonical path: a symlinked alias resolves to the same project id.
 
 ### Zero footprint
 
-Serve, pick, queue, drain, done: zero files inside your project change.
-No `.gitignore` entry needed. Check any time:
+Apart from the one-line script tag you paste into your site HTML, serve,
+pick, queue, drain, done: zero files inside your project change. No
+`.gitignore` entry needed. Check any time:
 
 ```sh
 git -C /path/to/project status --porcelain   # before
@@ -192,7 +230,15 @@ git -C /path/to/project status --porcelain   # after: identical output
 The test suite asserts the same: the project directory stays untouched
 through CLI drain and version publish.
 
-## Tests
+## Development
+
+- `eq.js`: bridge server, CLI, task store, versions gallery. Start here.
+- `overlay.js`: the in-page UI (ball, pick popup, queue panel). Served at
+  `/inject.js`, re-read from disk on every request.
+- `skill/`: agent skills for drain, project setup, and versions.
+- `test/eq.test.js`: `node --test`, built-ins only.
+
+### Tests
 
 ```sh
 node --test
@@ -201,38 +247,37 @@ node --test
 Covers the task store, CLI commands, the HTTP API, and
 publish/gallery/preview injection. No browser needed.
 
-## Manual verification
+### Manual verification
 
-The overlay is visual. Check it by hand against a fixture page outside
-this repo:
+The overlay is visual. Check it by hand against a fixture page outside this
+repo:
 
-1. Click the bookmarklet. Only the ball and Queue pill should show.
-   Pick three elements: one with a unique id, one that needs an
-   `:nth-of-type` path, one from a repeated component. Each selector
-   should match exactly the clicked element. Queue two notes, reload,
-   confirm both persist.
-2. Publish two variants. Swap them in the gallery, go fullscreen,
-   apply one, pick an element inside a preview. Tasks should carry
-   `versionId`. The stored preview stays unchanged.
-3. Drain an apply-version task and a bogus-selector task. Expect
-   `done` for the first, `failed` with a reason for the second.
+1. Load your dev page. Only the ball and Queue pill should show. Pick three
+   elements: one with a unique id, one that needs an `:nth-of-type` path, one
+   from a repeated component. Each selector should match exactly the clicked
+   element. Queue two notes, reload, and confirm both persist.
+2. Publish two variants. Swap them in the gallery, go fullscreen, apply one,
+   and pick an element inside a preview. Tasks should carry `versionId`. The
+   stored preview stays unchanged.
+3. Drain an apply-version task and a bogus-selector task. Expect `done` for
+   the first and `failed` with a reason for the second.
 
 ## Known limitations
 
-- `http://localhost` dev servers only. HTTPS pages block the
-  `http://127.0.0.1` script and fetch calls. Strict page CSP may block
-  injection too. A browser extension is the upgrade path.
-- No React or Vue source mapping. Identity is a DOM fingerprint. The
-  agent re-verifies it at apply time and fails loudly on stale or
-  ambiguous matches.
+- Plain `http` dev servers only. Loopback origins work by default; other
+  origins need `init --origin`. HTTPS pages block the `http://127.0.0.1`
+  script and fetch calls. Strict page CSP may block injection too. A browser
+  extension is the upgrade path.
+- No React or Vue source mapping. Identity is a DOM fingerprint. The agent
+  re-verifies it at apply time and fails loudly on stale or ambiguous matches.
 - Clicks inside iframes or shadow DOM land on the host element.
-- One bridge serves one project. A second project needs a second bridge
-  and its own bookmarklet.
-- The bridge binds loopback only. The project id in the bookmarklet acts
-  as a shared token, so any local page that learns it could call the
-  API. Acceptable local-dev risk, no auth in v1.
-- Published previews run their scripts on the bridge origin. That is
-  what lets the overlay pick inside them. Only publish previews you
-  generated locally.
-- No drag-to-reorder, no screenshots, no automatic edits without an
-  agent in the loop.
+- One bridge serves one project. A second project needs a second bridge and
+  its own snippet.
+- The bridge binds loopback only. The project id in the snippet acts as a
+  shared token, so any local page that learns it could call the API.
+  Acceptable local-dev risk, no auth in v1.
+- Published previews run their scripts on the bridge origin. That is what
+  lets the overlay pick inside them. Only publish previews you generated
+  locally.
+- No drag-to-reorder, no automatic edits without an agent in the loop, and no
+  visual screenshots attached to queued tasks.

@@ -2,12 +2,7 @@
   'use strict';
   var HOST_ID = 'markit-host';
 
-  var existing = document.getElementById(HOST_ID);
-  if (existing) {
-    if (typeof existing.__eqCleanup === 'function') existing.__eqCleanup();
-    existing.remove();
-    return;
-  }
+  if (document.getElementById(HOST_ID)) return;
 
   var scriptEl = document.currentScript;
   var scriptSrc = scriptEl && scriptEl.src ? scriptEl.src : '';
@@ -590,7 +585,7 @@
 
   function loadQueue() {
     if (!projectId) {
-      setConn(false, 'missing project id in bookmarklet URL');
+      setConn(false, 'missing project id in inject URL');
       setCount(0);
       return Promise.resolve();
     }
@@ -647,7 +642,7 @@
           return;
         }
         if (res.status === 409 && res.d.prompt) {
-          var msg = 'Bridge has no drain command configured.';
+          var msg = 'No coding agent command available.';
           try {
             navigator.clipboard.writeText(res.d.prompt).then(
               function () { showPanelError(msg + ' Prompt copied — paste into your coding agent.'); },
@@ -745,18 +740,6 @@
       submitTask(false);
     }
   });
-
-  function cleanup() {
-    document.removeEventListener('mouseover', onMouseOver, true);
-    document.removeEventListener('click', onClick, true);
-    document.removeEventListener('keydown', onKeyDown, true);
-    window.removeEventListener('scroll', onReposition, true);
-    window.removeEventListener('resize', onReposition);
-    if (pollTimer) clearInterval(pollTimer);
-    if (finishTimer) clearTimeout(finishTimer);
-    stopPick();
-  }
-  host.__eqCleanup = cleanup;
 
   $('#close').addEventListener('click', function () {
     closePanel();

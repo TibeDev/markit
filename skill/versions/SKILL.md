@@ -10,11 +10,12 @@ the project), then open the gallery so the user can compare and pick.
 
 ## 1. Locate Markit and the project
 
-Use `$MARKIT_HOME` if set, else `~/Documents/Tools/markit`. Verify
-`$MARKIT_HOME/eq.js` exists; if not, ask the user where Markit lives.
-Project is `$PWD`. If this project was never initialized, run the
-`markit-init` skill first (or `node "$MARKIT_HOME/eq.js" init --project
-"$PWD"` now) and note the project id from its output:
+Use `MARKIT_HOME` if set, else `~/Documents/Tools/markit`. Verify
+`eq.js` exists there; if not, ask the user where Markit lives. Project
+is `${EQ_PROJECT:-$PWD}`. If this project was never initialized, run the
+`markit-init` skill first (or
+`node "${MARKIT_HOME:-$HOME/Documents/Tools/markit}/eq.js" init --project "${EQ_PROJECT:-$PWD}"`
+now) and note the project id from its output:
 `markit initialized for <path> (<id>)`.
 
 ## 2. Generate the variants
@@ -34,7 +35,7 @@ Write files outside the project, e.g. `/tmp/opencode/markit-variants/`.
 ## 3. Publish each version
 
 ```sh
-node "$MARKIT_HOME/eq.js" publish --project "$PWD" --file /tmp/opencode/markit-variants/<file>.html --label "<label>"
+node "${MARKIT_HOME:-$HOME/Documents/Tools/markit}/eq.js" publish --project "${EQ_PROJECT:-$PWD}" --file /tmp/opencode/markit-variants/<file>.html --label "<label>"
 ```
 
 `publish` copies the preview into the state dir and prints the version
@@ -47,7 +48,7 @@ Check `curl -s http://127.0.0.1:7331/` (or the project's port if known).
 If the bridge is down, start it in the background:
 
 ```sh
-node "$MARKIT_HOME/eq.js" serve --project "$PWD"
+node "${MARKIT_HOME:-$HOME/Documents/Tools/markit}/eq.js" serve --project "${EQ_PROJECT:-$PWD}"
 ```
 
 Then open the gallery for the user — this is the point of the flow:

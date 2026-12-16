@@ -30,8 +30,28 @@ function projectIdFor(p) {
   return crypto.createHash('sha256').update(canonicalProjectPath(p)).digest('hex').slice(0, 16);
 }
 
+function findExecutableOnPath(name) {
+  const dirs = (process.env.PATH || '').split(path.delimiter);
+  for (const dir of dirs) {
+    if (!dir) continue;
+    const candidate = path.join(dir, name);
+    try {
+      fs.accessSync(candidate, fs.constants.X_OK);
+      if (fs.statSync(candidate).isFile()) return candidate;
+    } catch {}
+  }
+  return '';
+}
+
+function defaultDrainCmd() {
+  return findExecutableOnPath('opencode')
+    ? 'opencode run --auto "Drain the markit queue for this project"'
+    : '';
+}
+
 function stateRootFor(stateDir) {
   if (stateDir) return path.resolve(stateDir);
+  if (process.env.EQ_STATE_DIR) return path.resolve(process.env.EQ_STATE_DIR);
   const base = process.env.XDG_STATE_HOME || path.join(os.homedir(), '.local', 'state');
   return path.join(base, 'markit');
 }
@@ -90,6 +110,48 @@ function loadQueue(ctx) {
 
 function saveQueue(ctx, tasks) {
   writeJsonAtomic(queueFile(ctx), tasks);
+}
+
+function sleepSync(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function withQueueLock(ctx, fn) {
+  const lock = queueFile(ctx) + '.lock';
+  fs.mkdirSync(ctx.projectDir, { recursive: true });
+  const start = Date.now();
+  let fd;
+  for (;;) {
+    try {
+      fd = fs.openSync(lock, 'wx');
+      break;
+    } catch (err) {
+      if (err.code !== 'EEXIST') throw err;
+      let stale = false;
+      try {
+        stale = Date.now() - fs.statSync(lock).mtimeMs > 5000;
+      } catch {}
+      if (stale) {
+        try {
+          fs.unlinkSync(lock);
+        } catch {}
+        continue;
+      }
+      if (Date.now() - start > 10000) throw httpError(503, 'queue busy, try again');
+      sleepSync(20);
+    }
+  }
+  try {
+    fs.writeSync(fd, String(process.pid));
+    return fn();
+  } finally {
+    try {
+      fs.closeSync(fd);
+    } catch {}
+    try {
+      fs.unlinkSync(lock);
+    } catch {}
+  }
 }
 
 function normalizeElement(el) {
@@ -164,54 +226,58 @@ function createTask(ctx, input) {
       throw httpError(400, 'element.selector required');
     }
   }
-  const tasks = loadQueue(ctx);
-  const element = normalizeElement(el);
-  const selector = element.selector;
-  const dup = tasks.find(
-    (t) =>
-      (t.status === 'queued' || t.status === 'claimed') &&
-      t.kind === kind &&
-      t.action === action &&
-      t.note === note &&
-      (t.versionId || null) === versionId &&
-      ((t.element && t.element.selector) || '') === selector
-  );
-  if (dup) return dup;
-  const now = new Date().toISOString();
-  const task = {
-    id: newTaskId(tasks),
-    projectId: ctx.projectId,
-    url: typeof input.url === 'string' ? input.url : '',
-    versionId,
-    kind,
-    action,
-    note,
-    element,
-    status: 'queued',
-    createdAt: now,
-    claimedAt: null,
-    updatedAt: now,
-    agentNote: '',
-  };
-  tasks.push(task);
-  saveQueue(ctx, tasks);
-  return task;
+  return withQueueLock(ctx, () => {
+    const tasks = loadQueue(ctx);
+    const element = normalizeElement(el);
+    const selector = element.selector;
+    const dup = tasks.find(
+      (t) =>
+        (t.status === 'queued' || t.status === 'claimed') &&
+        t.kind === kind &&
+        t.action === action &&
+        t.note === note &&
+        (t.versionId || null) === versionId &&
+        ((t.element && t.element.selector) || '') === selector
+    );
+    if (dup) return dup;
+    const now = new Date().toISOString();
+    const task = {
+      id: newTaskId(tasks),
+      projectId: ctx.projectId,
+      url: typeof input.url === 'string' ? input.url : '',
+      versionId,
+      kind,
+      action,
+      note,
+      element,
+      status: 'queued',
+      createdAt: now,
+      claimedAt: null,
+      updatedAt: now,
+      agentNote: '',
+    };
+    tasks.push(task);
+    saveQueue(ctx, tasks);
+    return task;
+  });
 }
 
 function claimQueued(ctx) {
-  const tasks = loadQueue(ctx);
-  const now = new Date().toISOString();
-  const claimed = [];
-  for (const t of tasks) {
-    if (t.status === 'queued') {
-      t.status = 'claimed';
-      t.claimedAt = now;
-      t.updatedAt = now;
-      claimed.push(t);
+  return withQueueLock(ctx, () => {
+    const tasks = loadQueue(ctx);
+    const now = new Date().toISOString();
+    const claimed = [];
+    for (const t of tasks) {
+      if (t.status === 'queued') {
+        t.status = 'claimed';
+        t.claimedAt = now;
+        t.updatedAt = now;
+        claimed.push(t);
+      }
     }
-  }
-  if (claimed.length) saveQueue(ctx, tasks);
-  return claimed;
+    if (claimed.length) saveQueue(ctx, tasks);
+    return claimed;
+  });
 }
 
 function findTask(tasks, id) {
@@ -221,69 +287,79 @@ function findTask(tasks, id) {
 }
 
 function markDone(ctx, id, note) {
-  const tasks = loadQueue(ctx);
-  const t = findTask(tasks, id);
-  if (t.status === 'done' || t.status === 'failed') {
-    throw httpError(409, 'task already ' + t.status);
-  }
-  t.status = 'done';
-  t.agentNote = note ? String(note) : '';
-  t.updatedAt = new Date().toISOString();
-  saveQueue(ctx, tasks);
-  return t;
+  return withQueueLock(ctx, () => {
+    const tasks = loadQueue(ctx);
+    const t = findTask(tasks, id);
+    if (t.status === 'done' || t.status === 'failed') {
+      throw httpError(409, 'task already ' + t.status);
+    }
+    t.status = 'done';
+    t.agentNote = note ? String(note) : '';
+    t.updatedAt = new Date().toISOString();
+    saveQueue(ctx, tasks);
+    return t;
+  });
 }
 
 function markFailed(ctx, id, reason) {
   const r = typeof reason === 'string' ? reason.trim() : '';
   if (!r) throw httpError(400, 'reason required');
-  const tasks = loadQueue(ctx);
-  const t = findTask(tasks, id);
-  if (t.status === 'done' || t.status === 'failed') {
-    throw httpError(409, 'task already ' + t.status);
-  }
-  t.status = 'failed';
-  t.agentNote = r;
-  t.updatedAt = new Date().toISOString();
-  saveQueue(ctx, tasks);
-  return t;
+  return withQueueLock(ctx, () => {
+    const tasks = loadQueue(ctx);
+    const t = findTask(tasks, id);
+    if (t.status === 'done' || t.status === 'failed') {
+      throw httpError(409, 'task already ' + t.status);
+    }
+    t.status = 'failed';
+    t.agentNote = r;
+    t.updatedAt = new Date().toISOString();
+    saveQueue(ctx, tasks);
+    return t;
+  });
 }
 
 function resetClaimed(ctx) {
-  const tasks = loadQueue(ctx);
-  const now = new Date().toISOString();
-  let n = 0;
-  for (const t of tasks) {
-    if (t.status === 'claimed') {
-      t.status = 'queued';
-      t.claimedAt = null;
-      t.updatedAt = now;
-      n++;
+  return withQueueLock(ctx, () => {
+    const tasks = loadQueue(ctx);
+    const now = new Date().toISOString();
+    let n = 0;
+    for (const t of tasks) {
+      if (t.status === 'claimed') {
+        t.status = 'queued';
+        t.claimedAt = null;
+        t.updatedAt = now;
+        n++;
+      }
     }
-  }
-  if (n) saveQueue(ctx, tasks);
-  return n;
+    if (n) saveQueue(ctx, tasks);
+    return n;
+  });
 }
 
 function editTaskNote(ctx, id, note) {
   const n = typeof note === 'string' ? note.trim() : '';
   if (!n) throw httpError(400, 'note required');
-  const tasks = loadQueue(ctx);
-  const t = findTask(tasks, id);
-  if (t.status !== 'queued') throw httpError(409, 'only queued tasks can be edited');
-  t.note = n;
-  t.updatedAt = new Date().toISOString();
-  saveQueue(ctx, tasks);
-  return t;
+  return withQueueLock(ctx, () => {
+    const tasks = loadQueue(ctx);
+    const t = findTask(tasks, id);
+    if (t.status !== 'queued') throw httpError(409, 'only queued tasks can be edited');
+    t.note = n;
+    t.updatedAt = new Date().toISOString();
+    saveQueue(ctx, tasks);
+    return t;
+  });
 }
 
 function deleteTask(ctx, id) {
-  const tasks = loadQueue(ctx);
-  const idx = tasks.findIndex((x) => x.id === id);
-  if (idx < 0) throw httpError(404, 'task not found: ' + id);
-  if (tasks[idx].status !== 'queued') throw httpError(409, 'only queued tasks can be deleted');
-  const [removed] = tasks.splice(idx, 1);
-  saveQueue(ctx, tasks);
-  return removed;
+  return withQueueLock(ctx, () => {
+    const tasks = loadQueue(ctx);
+    const idx = tasks.findIndex((x) => x.id === id);
+    if (idx < 0) throw httpError(404, 'task not found: ' + id);
+    if (tasks[idx].status !== 'queued') throw httpError(409, 'only queued tasks can be deleted');
+    const [removed] = tasks.splice(idx, 1);
+    saveQueue(ctx, tasks);
+    return removed;
+  });
 }
 
 function versionsDir(ctx) {
@@ -374,12 +450,12 @@ function esc(s) {
 }
 
 function landingPage(ctx, port) {
-  const bm =
-    "javascript:(function(){var s=document.createElement('script');s.src='http://127.0.0.1:" +
+  const snippet =
+    '<script src="http://127.0.0.1:' +
     port +
     '/inject.js?project=' +
     ctx.projectId +
-    "';(document.body||document.documentElement).appendChild(s);})()";
+    '"></script>';
   const versions = listVersions(ctx);
   const versionList = versions.length
     ? '<ul>' +
@@ -394,9 +470,8 @@ function landingPage(ctx, port) {
     '<h1>markit bridge</h1>' +
     '<p>Project: <code>' + esc(ctx.projectPath) + '</code></p>' +
     '<p>Project id: <code>' + esc(ctx.projectId) + '</code></p>' +
-    '<p>Drag this link to your bookmarks bar, then click it on a dev page to pick an element. Zero footprint: nothing is added to your project files.</p>' +
-    '<p><a href="' + esc(bm) + '">markit</a></p>' +
-    '<p>Optional auto-appear (adds one line to your project HTML): <code>&lt;script src="http://127.0.0.1:' + port + '/inject.js?project=' + ctx.projectId + '"&gt;&lt;/script&gt;</code></p>' +
+    '<p>Paste this one line into your site HTML before <code>&lt;/body&gt;</code>:</p>' +
+    '<p><code>' + esc(snippet) + '</code></p>' +
     '<p><a href="/gallery?project=' + esc(ctx.projectId) + '">Versions gallery</a></p>' +
     '<h2>Published versions</h2>' +
     versionList +
@@ -448,7 +523,7 @@ function galleryPage(ctx) {
     'function srcFor(id){return "/versions/"+encodeURIComponent(id)+"/preview?project="+encodeURIComponent(PID);}' +
     'var frame=document.getElementById("previewFrame");' +
     'var currentId=null;' +
-    'function showOne(id){currentId=id;frame.src=srcFor(id);var b=document.querySelectorAll(".ver-btn");for(var i=0;i<b.length;i++)b[i].classList.toggle("active",b[i].getAttribute("data-id")===id);b[i].setAttribute("aria-pressed",b[i].getAttribute("data-id")===id?"true":"false");}' +
+    'function showOne(id){currentId=id;frame.src=srcFor(id);var b=document.querySelectorAll(".ver-btn");for(var i=0;i<b.length;i++){var on=b[i].getAttribute("data-id")===id;b[i].classList.toggle("active",on);b[i].setAttribute("aria-pressed",on?"true":"false");}}' +
     'var vbtns=document.querySelectorAll(".ver-btn");for(var i=0;i<vbtns.length;i++)vbtns[i].addEventListener("click",function(){showOne(this.getAttribute("data-id"));});' +
     'var fsBtn=document.getElementById("fsBtn");' +
     'fsBtn.addEventListener("click",function(){if(document.fullscreenElement){document.exitFullscreen();return;}if(frame.requestFullscreen){var p=frame.requestFullscreen();if(p&&p.catch)p.catch(function(){if(currentId)window.open(srcFor(currentId),"_blank");});}else if(currentId){window.open(srcFor(currentId),"_blank");}});' +
@@ -519,8 +594,19 @@ function createBridge(opts) {
   const ctx = opts.projectId ? opts : createContext(opts.project || opts.projectPath, opts.stateDir);
   if (!ctx.projectPath || !ctx.projectDir || !ctx.projectId) throw new Error('createBridge: incomplete project context');
   const overlayPath = path.join(__dirname, 'overlay.js');
+  let configuredOrigin = '';
+  let configuredDrainCmd = '';
+  try {
+    const meta = JSON.parse(fs.readFileSync(path.join(ctx.projectDir, 'project.json'), 'utf8'));
+    if (typeof meta.origin === 'string') configuredOrigin = meta.origin;
+    if (typeof meta.drainCmd === 'string') configuredDrainCmd = meta.drainCmd;
+  } catch {}
   const drainCmd =
-    (opts && typeof opts.drainCmd === 'string' && opts.drainCmd) || process.env.EQ_DRAIN_CMD || '';
+    opts && typeof opts.drainCmd === 'string'
+      ? opts.drainCmd
+      : typeof process.env.EQ_DRAIN_CMD === 'string'
+        ? process.env.EQ_DRAIN_CMD
+        : configuredDrainCmd || defaultDrainCmd();
   let drainRunning = false;
   let server;
   const currentPort = () => {
@@ -546,7 +632,11 @@ function createBridge(opts) {
     const method = req.method || 'GET';
 
     const origin = req.headers.origin;
-    if (origin && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(origin)) {
+    if (
+      origin &&
+      !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(origin) &&
+      origin !== configuredOrigin
+    ) {
       throw httpError(403, 'origin not allowed');
     }
 
@@ -601,7 +691,7 @@ function createBridge(opts) {
       if (req.headers['x-eq-drain'] !== 'start') throw httpError(403, 'missing X-EQ-Drain header');
       if (!drainCmd) {
         sendJson(res, 409, {
-          error: 'No drain command configured on bridge (start bridge with EQ_DRAIN_CMD set)',
+          error: 'No drain command configured (install opencode or set EQ_DRAIN_CMD)',
           prompt: 'Drain the markit queue for this project',
         });
         return;
@@ -616,7 +706,13 @@ function createBridge(opts) {
         child = spawn(drainCmd, {
           shell: true,
           cwd: ctx.projectPath,
-          env: { ...process.env, EQ_PROJECT: ctx.projectPath, EQ_PROJECT_ID: ctx.projectId },
+          env: {
+            ...process.env,
+            EQ_CLI: path.join(__dirname, 'eq.js'),
+            EQ_PROJECT: ctx.projectPath,
+            EQ_PROJECT_ID: ctx.projectId,
+            EQ_STATE_DIR: ctx.stateDir,
+          },
         });
       } catch (err) {
         drainRunning = false;
@@ -711,7 +807,7 @@ function createBridge(opts) {
   return server;
 }
 
-const VALUED_FLAGS = new Set(['project', 'state-dir', 'port', 'file', 'label', 'note', 'reason', 'origin']);
+const VALUED_FLAGS = new Set(['project', 'state-dir', 'port', 'file', 'label', 'note', 'reason', 'origin', 'drain-cmd']);
 
 function parseArgs(argv) {
   const out = { command: null, positionals: [], opts: {} };
@@ -745,7 +841,7 @@ function printUsage() {
   console.log([
     'Usage: eq <command> --project <path> [--state-dir <dir>]',
     'Commands:',
-    '  init --project <path> [--origin http://localhost:5173] [--port 7331]',
+    '  init --project <path> [--origin http://localhost:5173] [--drain-cmd "..."] [--port 7331]',
     '  serve --project <path> [--port 7331]',
     '  status --project <path>',
     '  list --project <path>',
@@ -778,6 +874,7 @@ function runCli(argv) {
       loadQueue(ctx);
       const pj = path.join(ctx.projectDir, 'project.json');
       const meta = JSON.parse(fs.readFileSync(pj, 'utf8'));
+      let changed = false;
       if (typeof opts.origin === 'string' && opts.origin) {
         let origin;
         try {
@@ -789,14 +886,37 @@ function runCli(argv) {
           throw new Error('--origin must be an http(s) URL');
         }
         meta.origin = origin;
-        writeJsonAtomic(pj, meta);
+        changed = true;
       }
+      if (opts['drain-cmd'] !== undefined) {
+        if (typeof opts['drain-cmd'] !== 'string' || !opts['drain-cmd'].trim()) {
+          throw new Error('--drain-cmd must be a non-empty shell command');
+        }
+        meta.drainCmd = opts['drain-cmd'].trim();
+        changed = true;
+      }
+      if (changed) writeJsonAtomic(pj, meta);
       const port = typeof opts.port === 'string' ? opts.port : '7331';
       console.log('markit initialized for ' + ctx.projectPath + ' (' + ctx.projectId + ')');
       console.log('state: ' + ctx.projectDir + ' (outside your project; nothing written to the project)');
       if (meta.origin) console.log('origin: ' + meta.origin);
-      console.log('serve: node ' + __filename + ' serve --project ' + ctx.projectPath + ' --port ' + port);
-      console.log('bookmarklet: open http://127.0.0.1:' + port + '/ and drag the markit link to your bookmarks bar');
+      if (meta.drainCmd) console.log('drain: ' + meta.drainCmd);
+      console.log(
+        'serve: node ' +
+          __filename +
+          ' serve --project ' +
+          ctx.projectPath +
+          (stateDir ? ' --state-dir ' + ctx.stateDir : '') +
+          ' --port ' +
+          port
+      );
+      console.log(
+        'snippet: <script src="http://127.0.0.1:' +
+          port +
+          '/inject.js?project=' +
+          ctx.projectId +
+          '"></script>'
+      );
       return 0;
     }
     case 'serve': {
