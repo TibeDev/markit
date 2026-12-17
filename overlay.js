@@ -13,10 +13,87 @@
   var base = scriptSrc ? new URL(scriptSrc) : new URL(location.href);
   var bridgeOrigin = scriptSrc ? base.origin : 'http://127.0.0.1:7331';
   var projectId = base.searchParams.get('project') || '';
+  var token = base.searchParams.get('token') || '';
   var versionId = base.searchParams.get('version') || null;
   var embeddedGallery = base.searchParams.get('gallery') === '1';
   var apiQueue = bridgeOrigin + '/api/projects/' + encodeURIComponent(projectId) + '/queue';
   var apiDrain = bridgeOrigin + '/api/projects/' + encodeURIComponent(projectId) + '/drain';
+
+  function apiFetch(url, opts) {
+    var o = opts || {};
+    var headers = {};
+    if (o.headers) {
+      for (var key in o.headers) {
+        if (Object.prototype.hasOwnProperty.call(o.headers, key)) headers[key] = o.headers[key];
+      }
+    }
+    headers['X-EQ-Token'] = token;
+    o.headers = headers;
+    return fetch(url, o);
+  }
+
+  var galleryFrame = null;
+  var boundFrameDoc = null;
+  var boundFrameWin = null;
+  var pickCursorDoc = document;
+
+  function frameForGallery() {
+    if (!embeddedGallery) return null;
+    if (!galleryFrame || !galleryFrame.isConnected) galleryFrame = document.getElementById('preview-frame');
+    return galleryFrame;
+  }
+
+  function isInGalleryFrame(el) {
+    var frame = frameForGallery();
+    return !!(frame && el && el.ownerDocument && frame.contentDocument === el.ownerDocument);
+  }
+
+  function elementRect(el) {
+    var r = el.getBoundingClientRect();
+    if (!isInGalleryFrame(el)) {
+      return { left: r.left, top: r.top, width: r.width, height: r.height, right: r.right, bottom: r.bottom };
+    }
+    var frame = frameForGallery();
+    var fr = frame.getBoundingClientRect();
+    var cw = frame.clientWidth || frame.offsetWidth || 1;
+    var ch = frame.clientHeight || frame.offsetHeight || 1;
+    var sx = fr.width / cw;
+    var sy = fr.height / ch;
+    return {
+      left: fr.left + r.left * sx,
+      top: fr.top + r.top * sy,
+      width: r.width * sx,
+      height: r.height * sy,
+      right: fr.left + r.right * sx,
+      bottom: fr.top + r.bottom * sy,
+    };
+  }
+
+  function pointerPoint(e) {
+    var frame = frameForGallery();
+    if (frame && e && e.target && isInGalleryFrame(e.target)) {
+      var fr = frame.getBoundingClientRect();
+      var cw = frame.clientWidth || frame.offsetWidth || 1;
+      var ch = frame.clientHeight || frame.offsetHeight || 1;
+      return { x: fr.left + e.clientX * (fr.width / cw), y: fr.top + e.clientY * (fr.height / ch) };
+    }
+    return { x: e.clientX, y: e.clientY };
+  }
+
+  function activePickDocument() {
+    var frame = frameForGallery();
+    if (!frame) return document;
+    try {
+      return frame.contentDocument || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function activeVersionId() {
+    if (embeddedGallery && window.__markitGalleryVersionId) return window.__markitGalleryVersionId;
+    return versionId || null;
+  }
 
   function cssEscapeIdent(s) {
     if (window.CSS && typeof CSS.escape === 'function') return CSS.escape(s);
@@ -26,7 +103,8 @@
   function isUniqueId(el) {
     if (!el || !el.id) return false;
     try {
-      return document.querySelectorAll('#' + cssEscapeIdent(el.id)).length === 1;
+      var doc = el.ownerDocument || document;
+      return doc.querySelectorAll('#' + cssEscapeIdent(el.id)).length === 1;
     } catch (e) {
       return false;
     }
@@ -47,6 +125,7 @@
 
   function selectorFor(el) {
     if (isUniqueId(el)) return '#' + cssEscapeIdent(el.id);
+    var rootDoc = el.ownerDocument || document;
     var parts = [];
     var cur = el;
     while (cur && parts.length < 10) {
@@ -55,7 +134,7 @@
         break;
       }
       parts.unshift(segment(cur));
-      if (cur === document.body) break;
+      if (cur === rootDoc.body) break;
       cur = cur.parentElement;
     }
     return parts.join(' > ');
@@ -72,7 +151,7 @@
   }
 
   function fingerprint(el) {
-    var rect = el.getBoundingClientRect();
+    var rect = elementRect(el);
     var attrs = {};
     var wanted = ['role', 'title', 'name', 'type', 'href', 'src', 'alt'];
     var dataCount = 0;
@@ -135,6 +214,8 @@
   var ICONS = {
     edit: '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
     trash: '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>',
+    text: '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/></svg>',
+    duplicate: '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>',
     list: '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>',
     play: '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 4.5v15l13-7.5Z" fill="currentColor" stroke="none"/></svg>',
     refresh: '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>',
@@ -158,7 +239,7 @@
 <span id="eq-ballWrap"><button id="eq-ball" type="button" title="markit — pick an element" aria-label="markit: pick an element" aria-pressed="false">${ICONS.markit}</button><span id="eq-badge" hidden>0</span></span>
 </div>
 <div id="sel" role="dialog" aria-label="Edit or delete element" hidden>
-<div id="actRow"><button id="eq-act-edit" type="button" title="Edit" aria-label="Edit">${ICONS.edit}<span>Edit</span></button><button id="eq-act-delete" type="button" title="Delete" aria-label="Delete">${ICONS.trash}<span>Delete</span></button></div>
+<div id="actRow"><button id="eq-act-edit" type="button" title="Edit" aria-label="Edit">${ICONS.edit}<span>Edit</span></button><button id="eq-act-delete" type="button" title="Delete" aria-label="Delete">${ICONS.trash}<span>Delete</span></button><button id="eq-act-text" type="button" title="Edit text" aria-label="Edit text">${ICONS.text}<span>Text</span></button><button id="eq-act-duplicate" type="button" title="Duplicate" aria-label="Duplicate">${ICONS.duplicate}<span>Duplicate</span></button></div>
 <div id="editBlock" hidden><textarea id="note" rows="3" aria-label="Describe the change" placeholder="Describe the change… (Enter to queue)"></textarea></div>
 <div id="err" role="alert" hidden></div>
 </div>
@@ -187,6 +268,8 @@
   var badgeEl = $('#eq-badge');
   var actEditEl = $('#eq-act-edit');
   var actDelEl = $('#eq-act-delete');
+  var actTextEl = $('#eq-act-text');
+  var actDupEl = $('#eq-act-duplicate');
   var editBlockEl = $('#editBlock');
   var actRowEl = $('#actRow');
   var applyEl = $('#eq-apply');
@@ -194,6 +277,7 @@
   var pickMode = false;
   var selected = null;
   var selTargetEl = null;
+  var inlineEdit = null;
   var submitting = false;
   var prevCursor = '';
   var editingTaskId = null;
@@ -315,18 +399,22 @@
     tip.hidden = true;
     lastTipEl = null;
     lastTipText = '';
-    if (document.documentElement) document.documentElement.style.cursor = prevCursor || '';
+    if (pickCursorDoc && pickCursorDoc.documentElement) pickCursorDoc.documentElement.style.cursor = prevCursor || '';
+    pickCursorDoc = document;
   }
 
   function startPick() {
+    var doc = activePickDocument();
+    if (!doc) return;
     pickMode = true;
     ballEl.classList.add('active');
     ballEl.setAttribute('aria-pressed', 'true');
     queuePill.setAttribute('aria-expanded', 'false');
     hidePop(panel);
     hidePop(selEl);
-    prevCursor = document.documentElement ? document.documentElement.style.cursor : '';
-    if (document.documentElement) document.documentElement.style.cursor = 'crosshair';
+    pickCursorDoc = doc;
+    prevCursor = doc.documentElement ? doc.documentElement.style.cursor : '';
+    if (doc.documentElement) doc.documentElement.style.cursor = 'crosshair';
   }
 
   function openPanel() {
@@ -353,10 +441,10 @@
   }
 
   function onMouseOver(e) {
-    if (!pickMode || inHost(e)) return;
+    if (inlineEdit || !pickMode || inHost(e)) return;
     var el = e.target;
     if (!el || el.nodeType !== 1) return;
-    var r = el.getBoundingClientRect();
+    var r = elementRect(el);
     hl.hidden = false;
     hl.style.left = r.left - 2 + 'px';
     hl.style.top = r.top - 2 + 'px';
@@ -372,14 +460,15 @@
         fp.tag + (fp.id ? '#' + fp.id : '') + (fp.text ? ' — ' + fp.text.slice(0, 40) : '') + ' · ' + fp.selector;
       tip.textContent = lastTipText;
     }
-    var x = Math.min(e.clientX + 14, window.innerWidth - 330);
-    var y = Math.min(e.clientY + 14, window.innerHeight - 60);
+    var pt = pointerPoint(e);
+    var x = Math.min(pt.x + 14, window.innerWidth - 330);
+    var y = Math.min(pt.y + 14, window.innerHeight - 60);
     tip.style.left = Math.max(4, x) + 'px';
     tip.style.top = Math.max(4, y) + 'px';
   }
 
   function onClick(e) {
-    if (!pickMode || inHost(e)) return;
+    if (inlineEdit || !pickMode || inHost(e)) return;
     e.preventDefault();
     e.stopPropagation();
     var el = e.target;
@@ -393,6 +482,7 @@
   }
 
   function onKeyDown(e) {
+    if (inlineEdit) return;
     if (e.key !== 'Escape') return;
     if (selEl.classList.contains('open')) {
       selected = null;
@@ -422,9 +512,141 @@
     noteEl.focus();
   }
 
+  function isFormControl(el) {
+    var tag = el && el.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+  }
+
+  function isTextControl(el) {
+    var tag = el && el.tagName;
+    if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+    if (tag !== 'INPUT') return false;
+    var type = (el.getAttribute('type') || 'text').toLowerCase();
+    return ['text', 'search', 'email', 'url', 'tel', 'password', 'number'].indexOf(type) >= 0;
+  }
+
+  function onInlineDocKeyDown(e) {
+    if (!inlineEdit) return;
+    var t = e.target;
+    if (!(t === inlineEdit.el || (inlineEdit.el.contains && inlineEdit.el.contains(t)))) return;
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      finishInlineEdit(true);
+      return;
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      finishInlineEdit(false);
+      return;
+    }
+    e.stopPropagation();
+  }
+
+  function onInlineDocClick(e) {
+    if (inlineEdit) e.stopPropagation();
+  }
+
+  function onInlineBlur() {
+    if (inlineEdit) finishInlineEdit(true);
+  }
+
+  function onInlineInput() {
+    if (!inlineEdit) return;
+    inlineEdit.current = inlineEdit.isForm ? inlineEdit.el.value : inlineEdit.el.textContent || '';
+  }
+
+  function startInlineEdit() {
+    if (!selected || !selTargetEl || inlineEdit || submitting) return;
+    var el = selTargetEl;
+    var editDoc = el.ownerDocument || document;
+    showError('');
+    if (isFormControl(el) && !isTextControl(el)) {
+      showError('Text editing is not supported for this form control.');
+      return;
+    }
+    if (isTextControl(el)) {
+      inlineEdit = { el: el, doc: editDoc, isForm: true, original: el.value, current: el.value };
+      el.addEventListener('blur', onInlineBlur);
+      el.addEventListener('input', onInlineInput);
+      editDoc.addEventListener('keydown', onInlineDocKeyDown, true);
+      editDoc.addEventListener('click', onInlineDocClick, true);
+      hidePop(selEl);
+      try {
+        el.focus();
+        if (typeof el.select === 'function') el.select();
+        else if (typeof el.setSelectionRange === 'function') el.setSelectionRange(0, el.value.length);
+      } catch (e) {}
+      return;
+    }
+    if (el.children && el.children.length > 0) {
+      showError('Text editing is not supported for elements with nested markup.');
+      return;
+    }
+    var hadAttr = el.hasAttribute('contenteditable');
+    var prevAttr = hadAttr ? el.getAttribute('contenteditable') : null;
+    el.setAttribute('contenteditable', 'plaintext-only');
+    if (el.contentEditable !== 'plaintext-only') el.setAttribute('contenteditable', 'true');
+    inlineEdit = {
+      el: el,
+      doc: editDoc,
+      isForm: false,
+      original: el.textContent || '',
+      current: el.textContent || '',
+      hadAttr: hadAttr,
+      prevAttr: prevAttr,
+    };
+    el.addEventListener('blur', onInlineBlur);
+    el.addEventListener('input', onInlineInput);
+    editDoc.addEventListener('keydown', onInlineDocKeyDown, true);
+    editDoc.addEventListener('click', onInlineDocClick, true);
+    hidePop(selEl);
+    try {
+      el.focus();
+      var range = editDoc.createRange();
+      range.selectNodeContents(el);
+      var selection = editDoc.defaultView ? editDoc.defaultView.getSelection() : window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+    } catch (e) {}
+  }
+
+  function finishInlineEdit(save) {
+    if (!inlineEdit) return;
+    var edit = inlineEdit;
+    inlineEdit = null;
+    var el = edit.el;
+    el.removeEventListener('blur', onInlineBlur);
+    el.removeEventListener('input', onInlineInput);
+    if (edit.doc) {
+      edit.doc.removeEventListener('keydown', onInlineDocKeyDown, true);
+      edit.doc.removeEventListener('click', onInlineDocClick, true);
+    }
+    var newText = save ? (edit.isForm ? el.value : el.textContent || '') : edit.original;
+    if (edit.isForm) {
+      el.value = newText;
+    } else {
+      if (edit.hadAttr) el.setAttribute('contenteditable', edit.prevAttr === null ? '' : edit.prevAttr);
+      else el.removeAttribute('contenteditable');
+      el.textContent = newText;
+    }
+    if (!save || newText === edit.original) {
+      if (selected && selTargetEl) {
+        showPop(selEl);
+        positionSel(selTargetEl);
+      }
+      return;
+    }
+    sendTask(
+      { action: 'text', value: newText, note: 'Change text to "' + newText + '"' },
+      ' The page text is updated; try again when the bridge is back.'
+    );
+  }
+
   function positionSel(el) {
-    var r = el.getBoundingClientRect();
-    var w = Math.min(selEl.classList.contains('choice') ? 236 : 340, window.innerWidth - 24);
+    var r = elementRect(el);
+    var w = Math.min(selEl.classList.contains('choice') ? 300 : 340, window.innerWidth - 24);
     var h = selEl.offsetHeight || 180;
     var top = r.bottom + 8;
     if (top + h > window.innerHeight - 8) top = r.top - h - 8;
@@ -452,7 +674,7 @@
   function renderTasks(tasks) {
     var sig = tasks.map(function (t) {
       return [
-        t.id, t.status, t.note, t.kind || '', t.action || '', t.createdAt || '',
+        t.id, t.status, t.note, t.value || '', t.kind || '', t.action || '', t.createdAt || '',
         relTime(t.createdAt), t.versionId || '', t.agentNote || '',
         t.element && t.element.selector ? t.element.selector : '',
       ].join('\u0001');
@@ -476,7 +698,7 @@
       wrap.className = 'task' + (isNew ? ' enter' : '');
       var html =
         '<div><span class="pill ' + esc(t.status) + '">' + esc(t.status === 'claimed' ? 'processing' : t.status) + '</span> ' +
-        '<span class="meta">' + esc(relTime(t.createdAt)) + (t.versionId ? ' · v ' + esc(t.versionId) : '') + ' · ' + esc(t.kind || 'edit') + (t.action === 'delete' ? ' · delete' : '') + '</span></div>' +
+        '<span class="meta">' + esc(relTime(t.createdAt)) + (t.versionId ? ' · v ' + esc(t.versionId) : '') + ' · ' + esc(t.kind || 'edit') + (t.action && t.action !== 'edit' ? ' · ' + esc(t.action) : '') + '</span></div>' +
         '<div class="note">' + esc(t.note) + '</div>' +
         '<div class="meta">' + esc(t.element && t.element.selector ? t.element.selector : '') + '</div>';
       if (t.status === 'failed' && t.agentNote) {
@@ -547,7 +769,7 @@
         showPanelError('Note required.');
         return;
       }
-      fetch(apiQueue + '/' + encodeURIComponent(t.id), {
+      apiFetch(apiQueue + '/' + encodeURIComponent(t.id), {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ note: v }),
@@ -570,7 +792,7 @@
   }
 
   function deleteTask(id) {
-    fetch(apiQueue + '/' + encodeURIComponent(id), { method: 'DELETE' })
+    apiFetch(apiQueue + '/' + encodeURIComponent(id), { method: 'DELETE' })
       .then(function (r) {
         return r.json().then(function (d) {
           if (!r.ok) throw new Error(d.error || 'delete failed');
@@ -586,13 +808,13 @@
   }
 
   function loadQueue() {
-    if (!projectId) {
-      setConn(false, 'missing project id in inject URL');
+    if (!projectId || !token) {
+      setConn(false, !projectId ? 'missing project id in inject URL' : 'missing token in inject URL');
       setCount(0);
       return Promise.resolve();
     }
     var mySeq = ++loadSeq;
-    return fetch(apiQueue)
+    return apiFetch(apiQueue)
       .then(function (r) {
         return r.json().then(function (d) {
           if (!r.ok) {
@@ -626,7 +848,7 @@
   applyEl.addEventListener('click', function () {
     if (drainStarting) return;
     drainStarting = true;
-    fetch(apiDrain, {
+    apiFetch(apiDrain, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-EQ-Drain': 'start' },
       body: '{}',
@@ -682,6 +904,13 @@
   actDelEl.addEventListener('click', function () {
     submitTask(true);
   });
+  actTextEl.addEventListener('click', function () {
+    startInlineEdit();
+  });
+  actDupEl.addEventListener('click', function () {
+    if (!selected || submitting) return;
+    sendTask({ action: 'duplicate', note: 'Duplicate this element' });
+  });
   function submitTask(isDelete) {
     if (!selected || submitting) return;
     var note = isDelete ? 'Delete this element' : noteEl.value.trim();
@@ -690,18 +919,27 @@
       noteEl.focus();
       return;
     }
+    sendTask(
+      { action: isDelete ? 'delete' : 'edit', note: note },
+      ' Your note and selection are kept.'
+    );
+  }
+  function sendTask(payload, keepMessage) {
+    if (!selected || submitting) return;
+    var body = {
+      note: payload.note,
+      url: location.href,
+      versionId: activeVersionId(),
+      kind: 'edit',
+      action: payload.action,
+      element: selected,
+    };
+    if (payload.action === 'text') body.value = payload.value;
     submitting = true;
-    fetch(apiQueue, {
+    apiFetch(apiQueue, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        note: note,
-        url: location.href,
-        versionId: versionId || null,
-        kind: 'edit',
-        action: isDelete ? 'delete' : 'edit',
-        element: selected,
-      }),
+      body: JSON.stringify(body),
     })
       .then(function (r) {
         return r.json().then(function (d) {
@@ -725,14 +963,16 @@
       })
       .catch(function (err) {
         submitting = false;
+        if (!selEl.classList.contains('open')) {
+          showPop(selEl);
+          if (selTargetEl) positionSel(selTargetEl);
+        }
         if (err.fromServer) {
           setConn(false, 'bridge error: ' + err.message);
-          showError(err.message + ' Your note and selection are kept.');
+          showError(err.message + (keepMessage || ''));
         } else {
           setConn(false, 'bridge unreachable: ' + err.message);
-          showError(
-            'Could not reach bridge: ' + err.message + '. Your note and selection are kept — try again when the bridge is back.'
-          );
+          showError('Could not reach bridge: ' + err.message + '.' + (keepMessage || '') + ' Try again when the bridge is back.');
         }
       });
   }
@@ -747,10 +987,75 @@
     closePanel();
   });
 
-  document.addEventListener('mouseover', onMouseOver, true);
-  document.addEventListener('click', onClick, true);
-  document.addEventListener('keydown', onKeyDown, true);
-  window.addEventListener('scroll', onReposition, true);
+  function unbindGalleryFrame() {
+    if (boundFrameDoc) {
+      try {
+        boundFrameDoc.removeEventListener('mouseover', onMouseOver, true);
+        boundFrameDoc.removeEventListener('click', onClick, true);
+        boundFrameDoc.removeEventListener('keydown', onKeyDown, true);
+      } catch (e) {}
+    }
+    if (boundFrameWin) {
+      try {
+        boundFrameWin.removeEventListener('scroll', onReposition, true);
+      } catch (e) {}
+    }
+    boundFrameDoc = null;
+    boundFrameWin = null;
+  }
+
+  function resetGallerySelection() {
+    inlineEdit = null;
+    selected = null;
+    selTargetEl = null;
+    hidePop(selEl);
+    stopPick();
+    showError('');
+  }
+
+  function bindGalleryFrame() {
+    var frame = frameForGallery();
+    if (!frame) return;
+    var doc = null;
+    var win = null;
+    try {
+      doc = frame.contentDocument;
+      win = frame.contentWindow;
+    } catch (e) {
+      return;
+    }
+    if (!doc) return;
+    if (boundFrameDoc === doc) return;
+    unbindGalleryFrame();
+    boundFrameDoc = doc;
+    boundFrameWin = win;
+    doc.addEventListener('mouseover', onMouseOver, true);
+    doc.addEventListener('click', onClick, true);
+    doc.addEventListener('keydown', onKeyDown, true);
+    if (win) win.addEventListener('scroll', onReposition, true);
+  }
+
+  if (embeddedGallery) {
+    var gFrame = frameForGallery();
+    if (gFrame) {
+      gFrame.addEventListener('load', function () {
+        resetGallerySelection();
+        bindGalleryFrame();
+      });
+      bindGalleryFrame();
+      if (typeof ResizeObserver === 'function') {
+        try {
+          new ResizeObserver(onReposition).observe(gFrame);
+        } catch (e) {}
+      }
+    }
+    document.addEventListener('keydown', onKeyDown, true);
+  } else {
+    document.addEventListener('mouseover', onMouseOver, true);
+    document.addEventListener('click', onClick, true);
+    document.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('scroll', onReposition, true);
+  }
   window.addEventListener('resize', onReposition);
 
   loadQueue();

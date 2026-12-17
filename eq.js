@@ -81,19 +81,46 @@ function writeJsonAtomic(file, data) {
   }
 }
 
+function readProjectMeta(file) {
+  try {
+    const meta = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (meta && typeof meta === 'object' && !Array.isArray(meta)) return meta;
+  } catch {}
+  return null;
+}
+
+function tokenEquals(expected, supplied) {
+  if (typeof expected !== 'string' || typeof supplied !== 'string') return false;
+  const a = Buffer.from(expected);
+  const b = Buffer.from(supplied);
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
 function ensureProject(ctx) {
   fs.mkdirSync(path.join(ctx.projectDir, 'versions'), { recursive: true });
   const pj = path.join(ctx.projectDir, 'project.json');
-  const want = { id: ctx.projectId, path: ctx.projectPath };
-  let existing = null;
-  try {
-    existing = JSON.parse(fs.readFileSync(pj, 'utf8'));
-  } catch {
-    existing = null;
+  const existing = readProjectMeta(pj);
+  let meta;
+  let changed = false;
+  if (!existing || existing.id !== ctx.projectId || existing.path !== ctx.projectPath) {
+    meta = existing ? { ...existing } : {};
+    meta.id = ctx.projectId;
+    meta.path = ctx.projectPath;
+    changed = true;
+  } else {
+    meta = { ...existing };
   }
-  if (!existing || existing.id !== want.id || existing.path !== want.path) {
-    writeJsonAtomic(pj, want);
+  if (typeof meta.token !== 'string' || !meta.token) {
+    meta.token = crypto.randomBytes(16).toString('hex');
+    changed = true;
   }
+  if (changed) writeJsonAtomic(pj, meta);
+  const stored = readProjectMeta(pj);
+  if (stored && stored.id === meta.id && stored.path === meta.path && typeof stored.token === 'string' && stored.token) {
+    return stored;
+  }
+  return meta;
 }
 
 function queueFile(ctx) {
@@ -200,8 +227,14 @@ function createTask(ctx, input) {
     throw httpError(400, 'kind must be edit or apply-version');
   }
   const action = input.action === undefined || input.action === null ? 'edit' : input.action;
-  if (action !== 'edit' && action !== 'delete') {
-    throw httpError(400, 'action must be edit or delete');
+  if (action !== 'edit' && action !== 'delete' && action !== 'text' && action !== 'duplicate') {
+    throw httpError(400, 'action must be edit, delete, text, or duplicate');
+  }
+  let value = null;
+  if (action === 'text') {
+    if (typeof input.value !== 'string') throw httpError(400, 'value required for text action');
+    if (input.value.length > 5000) throw httpError(400, 'value must be at most 5000 characters');
+    value = input.value;
   }
   const versionId = input.versionId ? String(input.versionId) : null;
   if (kind === 'apply-version' && !versionId) {
@@ -237,6 +270,7 @@ function createTask(ctx, input) {
         t.kind === kind &&
         t.action === action &&
         t.note === note &&
+        (t.value ?? null) === value &&
         (t.versionId || null) === versionId &&
         ((t.element && t.element.selector) || '') === selector
     );
@@ -250,6 +284,7 @@ function createTask(ctx, input) {
       kind,
       action,
       note,
+      value,
       element,
       status: 'queued',
       createdAt: now,
@@ -501,27 +536,40 @@ const BRAND_FILES = {
   '/logo-amber.svg': ['logo-amber.svg', 'image/svg+xml'],
 };
 
-function landingPage(ctx, port) {
+function landingPage(ctx, port, token) {
   return layout.renderLanding({
     projectPath: ctx.projectPath,
     projectId: ctx.projectId,
     port,
     versions: listVersions(ctx),
+    token,
   });
 }
 
-function galleryPage(ctx) {
+function galleryPage(ctx, token) {
   return layout.renderGallery({
     projectPath: ctx.projectPath,
     projectId: ctx.projectId,
     versions: listVersions(ctx),
+    token,
+  });
+}
+
+function indexPage(entryList, port) {
+  return layout.renderIndex({
+    port,
+    projects: entryList.map((entry) => ({
+      projectPath: entry.ctx.projectPath,
+      projectId: entry.ctx.projectId,
+      token: entry.token,
+    })),
   });
 }
 
 function setCors(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-EQ-Drain');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-EQ-Drain, X-EQ-Token');
 }
 
 function sendJson(res, status, data) {
@@ -530,10 +578,36 @@ function sendJson(res, status, data) {
   res.end(JSON.stringify(data));
 }
 
-function sendText(res, status, text, type) {
-  setCors(res);
+function sendText(res, status, text, type, cors) {
+  if (cors) setCors(res);
   res.writeHead(status, { 'Content-Type': type || 'text/plain; charset=utf-8' });
   res.end(text);
+}
+
+function requestToken(req, u) {
+  const header = req.headers['x-eq-token'];
+  if (typeof header === 'string' && header) return header;
+  const query = u.searchParams.get('token');
+  return typeof query === 'string' ? query : '';
+}
+
+function requireToken(entry, req, u) {
+  const supplied = requestToken(req, u);
+  if (!supplied) throw httpError(403, 'missing token');
+  if (!tokenEquals(entry.token, supplied)) throw httpError(403, 'invalid token');
+}
+
+function makeEntry(ctx, overrides) {
+  const meta = ensureProject(ctx);
+  const configuredOrigin = typeof meta.origin === 'string' ? meta.origin : '';
+  const configuredDrainCmd = typeof meta.drainCmd === 'string' ? meta.drainCmd : '';
+  const drainCmd =
+    overrides && typeof overrides.drainCmd === 'string'
+      ? overrides.drainCmd
+      : typeof process.env.EQ_DRAIN_CMD === 'string'
+        ? process.env.EQ_DRAIN_CMD
+        : configuredDrainCmd || defaultDrainCmd();
+  return { ctx, token: meta.token, drainCmd, configuredOrigin };
 }
 
 function readBody(req) {
@@ -564,23 +638,67 @@ function readBody(req) {
 
 function createBridge(opts) {
   if (!opts || typeof opts !== 'object') throw new Error('createBridge requires an options object');
-  const ctx = opts.projectId ? opts : createContext(opts.project || opts.projectPath, opts.stateDir);
-  if (!ctx.projectPath || !ctx.projectDir || !ctx.projectId) throw new Error('createBridge: incomplete project context');
+  const allMode = opts.all === true;
   const overlayPath = path.join(__dirname, 'overlay.js');
-  let configuredOrigin = '';
-  let configuredDrainCmd = '';
-  try {
-    const meta = JSON.parse(fs.readFileSync(path.join(ctx.projectDir, 'project.json'), 'utf8'));
-    if (typeof meta.origin === 'string') configuredOrigin = meta.origin;
-    if (typeof meta.drainCmd === 'string') configuredDrainCmd = meta.drainCmd;
-  } catch {}
-  const drainCmd =
-    opts && typeof opts.drainCmd === 'string'
-      ? opts.drainCmd
-      : typeof process.env.EQ_DRAIN_CMD === 'string'
-        ? process.env.EQ_DRAIN_CMD
-        : configuredDrainCmd || defaultDrainCmd();
-  let drainRunning = false;
+  const entries = new Map();
+  const missed = new Set();
+  const drainRunning = new Set();
+  let singleEntry = null;
+  let stateRoot = '';
+
+  function addEntry(ctx, overrides) {
+    const entry = makeEntry(ctx, overrides);
+    entries.set(entry.ctx.projectId, entry);
+    return entry;
+  }
+
+  function scanStateRoot() {
+    let dirents;
+    try {
+      dirents = fs.readdirSync(stateRoot, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const dirent of dirents) {
+      if (!dirent.isDirectory()) continue;
+      const dir = path.join(stateRoot, dirent.name);
+      const meta = readProjectMeta(path.join(dir, 'project.json'));
+      if (!meta || typeof meta.id !== 'string' || typeof meta.path !== 'string') continue;
+      if (entries.has(meta.id)) continue;
+      const ctx = createContext(meta.path, stateRoot);
+      if (ctx.projectId !== meta.id || ctx.projectDir !== dir) continue;
+      addEntry(ctx, opts);
+    }
+  }
+
+  if (allMode) {
+    if (opts.project || opts.projectPath) {
+      throw new Error('createBridge: use either all or a project context, not both');
+    }
+    stateRoot = stateRootFor(opts.stateDir);
+    scanStateRoot();
+  } else {
+    const ctx = opts.projectId ? opts : createContext(opts.project || opts.projectPath, opts.stateDir);
+    if (!ctx.projectPath || !ctx.projectDir || !ctx.projectId) throw new Error('createBridge: incomplete project context');
+    singleEntry = addEntry(ctx, opts);
+  }
+
+  function resolveEntry(pid) {
+    if (!allMode) {
+      return singleEntry && singleEntry.ctx.projectId === pid ? singleEntry : null;
+    }
+    const existing = entries.get(pid);
+    if (existing) return existing;
+    if (missed.has(pid)) return null;
+    missed.add(pid);
+    scanStateRoot();
+    return entries.get(pid) || null;
+  }
+
+  function allEntries() {
+    return Array.from(entries.values());
+  }
+
   let server;
   const currentPort = () => {
     try {
@@ -599,17 +717,21 @@ function createBridge(opts) {
     }
   }
 
+  function originAllowed(origin) {
+    if (/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(origin)) return true;
+    for (const entry of entries.values()) {
+      if (entry.configuredOrigin === origin) return true;
+    }
+    return false;
+  }
+
   async function handle(req, res) {
     const u = new URL(req.url, 'http://127.0.0.1');
     const pathname = u.pathname;
     const method = req.method || 'GET';
 
     const origin = req.headers.origin;
-    if (
-      origin &&
-      !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(origin) &&
-      origin !== configuredOrigin
-    ) {
+    if (origin && !originAllowed(origin)) {
       throw httpError(403, 'origin not allowed');
     }
 
@@ -623,7 +745,10 @@ function createBridge(opts) {
     const queueMatch = pathname.match(/^\/api\/projects\/([^/]+)\/queue(?:\/([^/]+))?\/?$/);
     if (queueMatch) {
       const pid = dec(queueMatch[1]);
-      if (pid !== ctx.projectId) throw httpError(404, 'project not found');
+      const entry = resolveEntry(pid);
+      if (!entry) throw httpError(404, 'project not found');
+      requireToken(entry, req, u);
+      const ctx = entry.ctx;
       const taskId = queueMatch[2] ? dec(queueMatch[2]) : null;
       if (method === 'GET' && !taskId) {
         sendJson(res, 200, loadQueue(ctx));
@@ -650,33 +775,38 @@ function createBridge(opts) {
     const versionsApiMatch = pathname.match(/^\/api\/projects\/([^/]+)\/versions\/?$/);
     if (versionsApiMatch) {
       const pid = dec(versionsApiMatch[1]);
-      if (pid !== ctx.projectId) throw httpError(404, 'project not found');
+      const entry = resolveEntry(pid);
+      if (!entry) throw httpError(404, 'project not found');
+      requireToken(entry, req, u);
       if (method !== 'GET') throw httpError(405, 'method not allowed');
-      sendJson(res, 200, listVersions(ctx));
+      sendJson(res, 200, listVersions(entry.ctx));
       return;
     }
 
     const drainMatch = pathname.match(/^\/api\/projects\/([^/]+)\/drain\/?$/);
     if (drainMatch) {
       const pid = dec(drainMatch[1]);
-      if (pid !== ctx.projectId) throw httpError(404, 'project not found');
+      const entry = resolveEntry(pid);
+      if (!entry) throw httpError(404, 'project not found');
+      requireToken(entry, req, u);
+      const ctx = entry.ctx;
       if (method !== 'POST') throw httpError(405, 'method not allowed');
       if (req.headers['x-eq-drain'] !== 'start') throw httpError(403, 'missing X-EQ-Drain header');
-      if (!drainCmd) {
+      if (!entry.drainCmd) {
         sendJson(res, 409, {
           error: 'No drain command configured (install opencode or set EQ_DRAIN_CMD)',
           prompt: 'Drain the markit queue for this project',
         });
         return;
       }
-      if (drainRunning) {
+      if (drainRunning.has(ctx.projectId)) {
         sendJson(res, 409, { error: 'Drain already running' });
         return;
       }
-      drainRunning = true;
+      drainRunning.add(ctx.projectId);
       let child;
       try {
-        child = spawn(drainCmd, {
+        child = spawn(entry.drainCmd, {
           shell: true,
           cwd: ctx.projectPath,
           env: {
@@ -688,7 +818,7 @@ function createBridge(opts) {
           },
         });
       } catch (err) {
-        drainRunning = false;
+        drainRunning.delete(ctx.projectId);
         throw httpError(500, 'could not start drain: ' + err.message);
       }
       child.stdout.pipe(process.stdout);
@@ -697,11 +827,11 @@ function createBridge(opts) {
       if (child.stderr) child.stderr.on('error', function () {});
       child.on('error', (err) => {
         console.error('markit drain failed to start: ' + err.message);
-        drainRunning = false;
+        drainRunning.delete(ctx.projectId);
       });
       child.on('close', (code) => {
         console.log('markit drain exited with code ' + code);
-        drainRunning = false;
+        drainRunning.delete(ctx.projectId);
       });
       const queued = loadQueue(ctx).filter((t) => t.status === 'queued').length;
       sendJson(res, 202, { started: true, queued });
@@ -711,13 +841,19 @@ function createBridge(opts) {
     const previewMatch = pathname.match(/^\/versions\/([^/]+)\/preview\/?$/);
     if (previewMatch) {
       if (method !== 'GET') throw httpError(405, 'method not allowed');
-      if (u.searchParams.get('project') !== ctx.projectId) throw httpError(404, 'project not found');
+      const pid = u.searchParams.get('project');
+      const entry = resolveEntry(pid);
+      if (!entry) throw httpError(404, 'project not found');
+      requireToken(entry, req, u);
+      const ctx = entry.ctx;
       const versionId = dec(previewMatch[1]);
       const version = getVersion(ctx, versionId);
       let html = fs.readFileSync(version.previewPath, 'utf8');
-      if (u.searchParams.get('raw') !== '1') {
+      if (u.searchParams.get('raw') !== '1' && u.searchParams.get('gallery') !== '1') {
         const tag =
-          '<script src="/inject.js?project=' + ctx.projectId + '&version=' + encodeURIComponent(versionId) +
+          '<script src="/inject.js?project=' + ctx.projectId +
+          '&token=' + encodeURIComponent(entry.token) +
+          '&version=' + encodeURIComponent(versionId) +
           (u.searchParams.get('gallery') === '1' ? '&gallery=1' : '') + '"></script>';
         if (/<\/body\s*>/i.test(html)) {
           html = html.replace(/<\/body\s*>/i, tag + '</body>');
@@ -731,23 +867,25 @@ function createBridge(opts) {
 
     if (pathname === '/gallery') {
       if (method !== 'GET') throw httpError(405, 'method not allowed');
-      const pid = u.searchParams.get('project');
-      if (pid !== ctx.projectId) throw httpError(404, 'project not found');
-      sendText(res, 200, galleryPage(ctx), 'text/html; charset=utf-8');
+      const entry = resolveEntry(u.searchParams.get('project'));
+      if (!entry) throw httpError(404, 'project not found');
+      requireToken(entry, req, u);
+      sendText(res, 200, galleryPage(entry.ctx, entry.token), 'text/html; charset=utf-8');
       return;
     }
 
     if (pathname === '/inject.js') {
       if (method !== 'GET') throw httpError(405, 'method not allowed');
-      const pid = u.searchParams.get('project');
-      if (pid !== ctx.projectId) throw httpError(404, 'project not found');
+      const entry = resolveEntry(u.searchParams.get('project'));
+      if (!entry) throw httpError(404, 'project not found');
+      requireToken(entry, req, u);
       let js;
       try {
         js = layout.injectOverlayAssets(fs.readFileSync(overlayPath, 'utf8'));
       } catch {
         throw httpError(500, 'overlay.js not found next to eq.js');
       }
-      sendText(res, 200, js, 'text/javascript; charset=utf-8');
+      sendText(res, 200, js, 'text/javascript; charset=utf-8', true);
       return;
     }
 
@@ -759,7 +897,7 @@ function createBridge(opts) {
       } catch {
         throw httpError(500, 'web/gallery.js not found');
       }
-      sendText(res, 200, js, 'text/javascript; charset=utf-8');
+      sendText(res, 200, js, 'text/javascript; charset=utf-8', true);
       return;
     }
 
@@ -778,9 +916,16 @@ function createBridge(opts) {
       return;
     }
 
-    if (pathname === '/' ) {
+    if (pathname === '/') {
       if (method !== 'GET') throw httpError(405, 'method not allowed');
-      sendText(res, 200, landingPage(ctx, currentPort()), 'text/html; charset=utf-8');
+      if (u.searchParams.has('project')) {
+        const entry = resolveEntry(u.searchParams.get('project'));
+        if (!entry) throw httpError(404, 'project not found');
+        requireToken(entry, req, u);
+        sendText(res, 200, landingPage(entry.ctx, currentPort(), entry.token), 'text/html; charset=utf-8');
+        return;
+      }
+      sendText(res, 200, indexPage(allEntries(), currentPort()), 'text/html; charset=utf-8');
       return;
     }
 
@@ -805,6 +950,12 @@ function createBridge(opts) {
       }
     });
   });
+  server.getProjects = () =>
+    allEntries().map((entry) => ({
+      projectPath: entry.ctx.projectPath,
+      projectId: entry.ctx.projectId,
+      token: entry.token,
+    }));
   return server;
 }
 
@@ -851,7 +1002,8 @@ function printUsage() {
     'Usage: eq <command> --project <path> [--state-dir <dir>]',
     'Commands:',
     '  init --project <path> [--origin http://localhost:5173] [--drain-cmd "..."] [--port 7331]',
-    '  serve --project <path> [--port 7331]',
+    '  url --project <path> [--port 7331]',
+    '  serve --project <path> [--port 7331] | serve --all [--port 7331]',
     '  status --project <path>',
     '  list --project <path>',
     '  drain --project <path>',
@@ -880,9 +1032,8 @@ function runCli(argv) {
   switch (command) {
     case 'init': {
       const ctx = requireCtx();
-      loadQueue(ctx);
       const pj = path.join(ctx.projectDir, 'project.json');
-      const meta = JSON.parse(fs.readFileSync(pj, 'utf8'));
+      const meta = ensureProject(ctx);
       let changed = false;
       if (typeof opts.origin === 'string' && opts.origin) {
         let origin;
@@ -894,15 +1045,20 @@ function runCli(argv) {
         if (!origin.startsWith('http://') && !origin.startsWith('https://')) {
           throw new Error('--origin must be an http(s) URL');
         }
-        meta.origin = origin;
-        changed = true;
+        if (meta.origin !== origin) {
+          meta.origin = origin;
+          changed = true;
+        }
       }
       if (opts['drain-cmd'] !== undefined) {
         if (typeof opts['drain-cmd'] !== 'string' || !opts['drain-cmd'].trim()) {
           throw new Error('--drain-cmd must be a non-empty shell command');
         }
-        meta.drainCmd = opts['drain-cmd'].trim();
-        changed = true;
+        const cmd = opts['drain-cmd'].trim();
+        if (meta.drainCmd !== cmd) {
+          meta.drainCmd = cmd;
+          changed = true;
+        }
       }
       if (changed) writeJsonAtomic(pj, meta);
       const port = typeof opts.port === 'string' ? opts.port : '7331';
@@ -924,17 +1080,42 @@ function runCli(argv) {
           port +
           '/inject.js?project=' +
           ctx.projectId +
+          '&token=' +
+          meta.token +
+          '"></script>'
+      );
+      console.log('gallery: http://127.0.0.1:' + port + '/gallery?project=' + ctx.projectId + '&token=' + meta.token);
+      return 0;
+    }
+    case 'url': {
+      const ctx = requireCtx();
+      const meta = ensureProject(ctx);
+      const port = typeof opts.port === 'string' ? opts.port : '7331';
+      console.log('gallery: http://127.0.0.1:' + port + '/gallery?project=' + ctx.projectId + '&token=' + meta.token);
+      console.log(
+        'snippet: <script src="http://127.0.0.1:' +
+          port +
+          '/inject.js?project=' +
+          ctx.projectId +
+          '&token=' +
+          meta.token +
           '"></script>'
       );
       return 0;
     }
     case 'serve': {
-      const ctx = requireCtx();
+      const hasProject = typeof opts.project === 'string' && !!opts.project;
+      const all = opts.all === true;
+      if ((hasProject && all) || (!hasProject && !all)) {
+        throw new Error('serve requires exactly one of --project <path> or --all');
+      }
       const port = Number.parseInt(typeof opts.port === 'string' ? opts.port : '7331', 10);
       if (!Number.isInteger(port) || port < 1 || port > 65535) {
         throw new Error('--port must be an integer between 1 and 65535');
       }
-      const server = createBridge({ ...ctx, port });
+      const ctx = hasProject ? createContext(opts.project, stateDir) : null;
+      const meta = ctx ? ensureProject(ctx) : null;
+      const server = ctx ? createBridge({ ...ctx, port }) : createBridge({ all: true, stateDir, port });
       server.on('error', (err) => {
         if (err.code === 'EADDRINUSE') {
           console.error('Port ' + port + ' already in use. Stop the other bridge or pass --port <other>.');
@@ -946,8 +1127,17 @@ function runCli(argv) {
       server.listen(port, '127.0.0.1', () => {
         const p = server.address().port;
         console.log('markit bridge listening on http://127.0.0.1:' + p + '/');
-        console.log('Project: ' + ctx.projectPath + ' (' + ctx.projectId + ')');
-        console.log('Gallery: http://127.0.0.1:' + p + '/gallery?project=' + ctx.projectId);
+        if (ctx) {
+          console.log('Project: ' + ctx.projectPath + ' (' + ctx.projectId + ')');
+          console.log('Gallery: http://127.0.0.1:' + p + '/gallery?project=' + ctx.projectId + '&token=' + meta.token);
+          return;
+        }
+        const projects = server.getProjects();
+        if (!projects.length) console.log('No initialized projects found.');
+        for (const proj of projects) {
+          console.log('Project: ' + proj.projectPath + ' (' + proj.projectId + ')');
+          console.log('Gallery: http://127.0.0.1:' + p + '/gallery?project=' + proj.projectId + '&token=' + proj.token);
+        }
       });
       return server;
     }
@@ -971,7 +1161,18 @@ function runCli(argv) {
       }
       for (const t of tasks) {
         console.log(
-          t.id + ' ' + t.status + ' ' + t.kind + ' ' + t.createdAt + ' ' + ((t.element && t.element.selector) || '') + ' ' + t.note
+          t.id +
+            ' ' +
+            t.status +
+            ' ' +
+            t.kind +
+            (t.action && t.action !== 'edit' ? ' ' + t.action : '') +
+            ' ' +
+            t.createdAt +
+            ' ' +
+            ((t.element && t.element.selector) || '') +
+            ' ' +
+            t.note
         );
       }
       return 0;
@@ -984,9 +1185,20 @@ function runCli(argv) {
         return 0;
       }
       claimed.forEach((t, i) => {
-        console.log('## ' + (i + 1) + '. ' + t.id + ' [' + t.kind + (t.action === 'delete' ? ' delete' : '') + '] ' + cleanLine(t.note));
+        console.log(
+          '## ' +
+            (i + 1) +
+            '. ' +
+            t.id +
+            ' [' +
+            t.kind +
+            (t.action && t.action !== 'edit' ? ' ' + t.action : '') +
+            '] ' +
+            cleanLine(t.note)
+        );
         console.log('URL: ' + cleanLine(t.url || '-'));
         if (t.versionId) console.log('Version: ' + t.versionId);
+        if (t.action === 'text') console.log('New text: ' + cleanLine(t.value || ''));
         console.log('Selector: ' + cleanLine((t.element && t.element.selector) || ''));
         console.log('Fingerprint:');
         console.log('```json');
@@ -1069,6 +1281,7 @@ module.exports = {
   projectIdFor,
   createContext,
   createBridge,
+  tokenEquals,
   loadQueue,
   createTask,
   claimQueued,

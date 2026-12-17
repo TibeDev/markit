@@ -7,13 +7,13 @@
 
 # Markit
 
-Point at an element on your dev site. Queue the edit or deletion. Let your
-coding agent apply it.
+Point at an element on your dev site. Queue the edit, text change, duplicate,
+or deletion. Let your coding agent apply it.
 
 Markit puts a tiny overlay on your local dev page. Click any element, add a
-note or mark it for deletion, and the task lands in a local queue. Your
-coding agent drains the queue in order, re-verifies every selector, and
-applies the change.
+note, edit its text in place, duplicate it, or mark it for deletion, and the
+task lands in a local queue. Your coding agent drains the queue in order,
+re-verifies every selector, and applies the change.
 
 Markit also publishes standalone HTML design variants to a gallery. Preview
 each variant full-viewport from a floating panel, pick an element inside a
@@ -59,29 +59,43 @@ See [Drain command](#drain-command).
 
 ### 2. Start the bridge
 
-One bridge per project:
+Serve one project:
 
 ```sh
 node ~/Documents/Tools/markit/eq.js serve \
   --project /absolute/path/to/project
 ```
 
-The bridge binds `127.0.0.1:7331` only. Use `--port 7332` for a second
-bridge. If the port is taken, the bridge exits with an error.
+Or serve every initialized project from one bridge:
+
+```sh
+node ~/Documents/Tools/markit/eq.js serve --all
+```
+
+`serve` requires exactly one of `--project <path>` or `--all`. The bridge
+binds `127.0.0.1:7331` only. Use `--port 7332` for a second bridge. If the
+port is taken, the bridge exits with an error. `serve --all` discovers
+projects lazily: projects initialized while it runs work without a restart.
+The root page at `http://127.0.0.1:7331/` lists every project with its
+tokenized gallery link.
 
 ### 3. Paste one line into your site
 
-Add this before `</body>` in your site's HTML entry. The landing page at
-`http://127.0.0.1:7331/` shows the exact line with your project id filled in:
+Add this before `</body>` in your site's HTML entry. `init` prints the exact
+tokenized line, and `eq url --project <path>` prints it again without
+re-running init:
 
 ```html
-<script src="http://127.0.0.1:7331/inject.js?project=<projectId>"></script>
+<script src="http://127.0.0.1:7331/inject.js?project=<projectId>&token=<token>"></script>
 ```
 
-Each project gets its own snippet because the project id is embedded in it.
-This line is committed to your repo. If the bridge is down, the script fails
-to load and your page is unaffected. The demo site next to this tool
-(`../test-site/`) uses this install.
+Each project gets its own random token, stored in `project.json` outside the
+project. The token is required on project pages, scripts, previews, and API
+routes. Old snippets without a token stop working after refresh; re-run
+`init` or `eq url --project "$PWD"` to get the new snippet. This line is
+committed to your repo. If the bridge is down, the script fails to load and
+your page is unaffected. The demo site next to this tool (`../test-site/`)
+uses this install.
 
 ## How queueing works
 
@@ -89,17 +103,22 @@ to load and your page is unaffected. The demo site next to this tool
    showing the task count. It lives in a shadow DOM host, so page CSS cannot
    restyle it. Click the ball to arm picking. Click it again, or press `Esc`,
    to disarm. Hover highlights the element and shows its selector.
-2. **Choose.** Click an element. A popup opens with **Edit** and **Delete**.
-   Markit fingerprints the element silently: a unique `#id`, or a path with
-   `:nth-of-type` segments. With the popup open, `Esc` cancels back to
-   picking.
+2. **Choose.** Click an element. A popup opens with **Edit**, **Delete**,
+   **Text**, and **Duplicate**. Markit fingerprints the element silently: a
+   unique `#id`, or a path with `:nth-of-type` segments. With the popup open,
+   `Esc` cancels back to picking.
 3. **Queue.** **Delete** queues removal at once, with no comment needed.
-   **Edit** opens a text area: type a short note and press `Enter` to queue
-   it. `Shift+Enter` adds a newline; `Esc` cancels back to picking. You can
-   pick the next element right away. No agent is involved yet.
+   **Text** edits the element's text in place on plain-text elements and
+   text-like form controls: `Enter` saves, `Esc` cancels, blur saves; nested
+   markup is rejected with a popup error. **Duplicate** queues cloning the
+   element immediately after itself. **Edit** opens a text area: type a short
+   note and press `Enter` to queue it. `Shift+Enter` adds a newline; `Esc`
+   cancels back to picking. You can pick the next element right away. No
+   agent is involved yet.
 4. **Review.** Click the **Queue** pill to open the task list. Edit or delete
-   queued tasks there. The play button starts the agent drain. Failed tasks
-   stay visible with the agent's reason.
+   queued tasks there; task meta tags show `text`, `duplicate`, and `delete`
+   actions. The play button starts the agent drain. Failed tasks stay visible
+   with the agent's reason.
 
 If the bridge is down, the count shows 0. Your typed note and selection are
 kept, and an error is shown. Press `Enter` again once the bridge is back.
@@ -145,7 +164,7 @@ EQ_DRAIN_CMD='' node ~/Documents/Tools/markit/eq.js serve --project "$PWD"
 ```
 
 Only set a drain command if you accept unattended local edits: any local page
-that knows the project id could trigger it.
+that knows the project token could trigger it.
 
 ## Agent commands
 
@@ -154,6 +173,7 @@ the procedure. Copy or link it into your agent's skills folder.
 
 ```sh
 EQ="node ~/Documents/Tools/markit/eq.js"
+$EQ url     --project "$PWD"                  # tokenized gallery URL + snippet
 $EQ drain   --project "$PWD"                  # claim queued tasks in order
 $EQ done    <taskId> --project "$PWD" --note "applied"
 $EQ fail    <taskId> --project "$PWD" --reason "build failed: ..."
@@ -161,6 +181,11 @@ $EQ reset   --project "$PWD"                  # claimed -> queued, after an inte
 $EQ status  --project "$PWD"                  # counts per status
 $EQ list    --project "$PWD"                  # readable task table
 ```
+
+Drain output prints action tags and `New text:` for `text` tasks. The skill
+applies `action: "text"` by replacing the matched element's text or form
+control value with the task's `value`, and `action: "duplicate"` by cloning
+the matched element immediately after itself.
 
 The skill enforces three rules:
 
@@ -201,8 +226,9 @@ self-contained HTML files in a temp folder outside the project. Relative
 asset paths will not survive publishing.
 
 Open the gallery at
-`http://127.0.0.1:7331/gallery?project=<projectId>` (also linked from the
-landing page).
+`http://127.0.0.1:7331/gallery?project=<projectId>&token=<token>`. `eq url
+--project <path>` prints the tokenized URL and snippet; the root page at
+`http://127.0.0.1:7331/` lists projects with tokenized gallery links.
 
 - The preview fills the viewport like the real site. A small ball in the
   bottom right corner opens the floating versions panel; the ball or Escape
@@ -235,7 +261,7 @@ directory, for example `~/.config/opencode/skills/`.
 $XDG_STATE_HOME/markit/            (default ~/.local/state/markit/)
   <projectId>/                      first 16 hex chars of SHA-256 of the
                                     canonical project path
-    project.json                    { id, path, origin?, drainCmd? }
+    project.json                    { id, path, token, origin?, drainCmd? }
     queue.json                      task array, written atomically
     versions/<versionId>/preview.html   published preview, verbatim
     versions/<versionId>/meta.json      id, label, section, sizes, createdAt, sourceFilename, note
@@ -305,11 +331,14 @@ repo:
 - No React or Vue source mapping. Identity is a DOM fingerprint. The agent
   re-verifies it at apply time and fails loudly on stale or ambiguous matches.
 - Clicks inside iframes or shadow DOM land on the host element.
-- One bridge serves one project. A second project needs a second bridge and
-  its own snippet.
-- The bridge binds loopback only. The project id in the snippet acts as a
-  shared token, so any local page that learns it could call the API.
-  Acceptable local-dev risk, no auth in v1.
+- One bridge serves one project with `serve --project`, or many with
+  `serve --all`. Each project has its own random token; old snippets without
+  a token stop working after refresh.
+- The bridge binds loopback only. The project id routes requests; the
+  per-project random token is the shared secret in snippets, gallery pages,
+  previews, and API calls (`X-EQ-Token` or `token` query). HTML pages are not
+  exposed with wildcard CORS. Any local page that learns the token could call
+  the API; acceptable local-dev risk.
 - Published previews run their scripts on the bridge origin. That is what
   lets the overlay pick inside them. Only publish previews you generated
   locally.

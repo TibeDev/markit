@@ -45,9 +45,9 @@ function pageStyle(pageCss) {
   return asset('theme.css') + '\n' + asset('base.css') + '\n' + asset(pageCss);
 }
 
-function renderLanding({ projectPath, projectId, port, versions }) {
+function renderLanding({ projectPath, projectId, port, versions, token }) {
   const snippet =
-    '<script src="http://127.0.0.1:' + port + '/inject.js?project=' + projectId + '"></script>';
+    '<script src="http://127.0.0.1:' + port + '/inject.js?project=' + projectId + '&token=' + token + '"></script>';
   const versionList = versions.length
     ? '<ul class="versions">' +
       versions
@@ -70,12 +70,13 @@ function renderLanding({ projectPath, projectId, port, versions }) {
     STYLE: pageStyle('landing.css'),
     PROJECT_PATH: esc(projectPath),
     PROJECT_ID: esc(projectId),
+    TOKEN: esc(token),
     SNIPPET: esc(snippet),
     VERSION_LIST: versionList,
   });
 }
 
-function galleryPanel(projectPath, versions) {
+function galleryPanel(projectPath, projectId, token, versions) {
   const groups = [];
   const groupIndex = new Map();
   versions.forEach((v, i) => {
@@ -127,12 +128,12 @@ function galleryPanel(projectPath, versions) {
     '<div class="gp-actions">' +
     '<button type="button" class="apply-btn" title="Apply this version to project" aria-label="Apply this version to project">' + APPLY_ICON + '<span>Apply</span></button>' +
     '<span class="apply-msg" role="status"></span></div>' +
-    '<p class="gp-meta">Project: <code>' + esc(projectPath) + '</code> · <a href="/">bridge landing</a></p>' +
+    '<p class="gp-meta">Project: <code>' + esc(projectPath) + '</code> · <a href="/?project=' + encodeURIComponent(projectId) + '&token=' + encodeURIComponent(token) + '">bridge landing</a></p>' +
     '</aside>'
   );
 }
 
-function renderGallery({ projectPath, projectId, versions }) {
+function renderGallery({ projectPath, projectId, versions, token }) {
   const data = JSON.stringify(
     versions.map((v) => ({
       id: v.id,
@@ -145,10 +146,52 @@ function renderGallery({ projectPath, projectId, versions }) {
     BRAND_HEAD,
     STYLE: pageStyle('gallery.css'),
     BALL_ICON: VERSION_ICON,
-    PANEL: galleryPanel(projectPath, versions),
+    PANEL: galleryPanel(projectPath, projectId, token, versions),
     DATA: data,
     PID: JSON.stringify(projectId),
+    TOKEN: JSON.stringify(token || ''),
+    OVERLAY_SCRIPT:
+      '<script src="/inject.js?project=' +
+      encodeURIComponent(projectId) +
+      '&token=' +
+      encodeURIComponent(token || '') +
+      '&gallery=1"></script>',
   });
+}
+
+function renderIndex({ port, projects }) {
+  const list = projects.length
+    ? '<ul class="versions">' +
+      projects
+        .map(
+          (p) =>
+            '<li><span><code>' +
+            esc(p.projectPath) +
+            '</code></span><small>' +
+            esc(p.projectId) +
+            ' · <a href="/gallery?project=' +
+            encodeURIComponent(p.projectId) +
+            '&token=' +
+            encodeURIComponent(p.token) +
+            '">Versions gallery</a></small></li>'
+        )
+        .join('') +
+      '</ul>'
+    : '<p class="versions-empty">No projects initialized yet. Run <code>eq init</code> to add one.</p>';
+  return (
+    '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<title>markit bridge</title>' +
+    BRAND_HEAD +
+    '<style>' +
+    pageStyle('landing.css') +
+    '</style></head><body><main class="page">' +
+    BRAND_LOGO +
+    '<h1>markit bridge</h1><p class="lead">Local bridge serving initialized projects on port ' +
+    esc(port) +
+    '.</p><h2>Projects</h2>' +
+    list +
+    '</main></body></html>'
+  );
 }
 
 function injectOverlayAssets(source) {
@@ -161,5 +204,6 @@ module.exports = {
   BRAND_HEAD,
   renderLanding,
   renderGallery,
+  renderIndex,
   injectOverlayAssets,
 };

@@ -14,7 +14,7 @@
 #panel{right:16px;bottom:76px;transform-origin:bottom right}
 #sel{left:16px;top:76px;right:auto;bottom:auto;transform-origin:top left}
 #panel.open,#sel.open{opacity:1;transform:none;pointer-events:auto;transition:opacity .22s var(--ease-enter),transform .22s var(--ease-enter),width .18s var(--ease-standard)}
-#sel.choice{width:236px}
+#sel.choice{width:300px}
 #head{display:flex;align-items:center;gap:6px}
 #head strong{font-size:17px;line-height:1.25;font-weight:600;letter-spacing:-.01em;color:var(--text-primary)}
 #conn{flex:1;font-size:11px;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-left:2px}
@@ -27,14 +27,17 @@ button.active{background:var(--accent);color:var(--on-accent);border-color:var(-
 #head button:hover{background:var(--surface-secondary);color:var(--text-primary)}
 #eq-apply{background:var(--accent);color:var(--on-accent);border-color:transparent}
 #eq-apply:hover{background:var(--accent-hover);color:var(--on-accent)}
-#actRow{display:flex;gap:8px}
-#actRow button{flex:1;min-height:36px;padding:8px 12px;font-size:13px;font-weight:600;border-radius:9px}
+#actRow{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#actRow button{width:100%;min-height:36px;padding:8px 12px;font-size:13px;font-weight:600;border-radius:9px}
 #eq-act-edit{background:var(--accent);color:var(--on-accent);border-color:transparent}
 #eq-act-edit:hover{background:var(--accent-hover)}
 #eq-act-delete{background:var(--destructive-soft);color:var(--destructive);border-color:transparent}
 #eq-act-delete:hover{background:var(--destructive-soft-hover)}
+#eq-act-text,#eq-act-duplicate{background:var(--surface-secondary);color:var(--text-primary)}
+#eq-act-text:hover,#eq-act-duplicate:hover{background:var(--surface-tertiary)}
 #cluster{position:fixed;right:16px;bottom:16px;display:flex;align-items:center;gap:10px;pointer-events:none;animation:eqCluster .28s var(--ease-enter) both}
 :host(.embedded-gallery) #cluster{right:76px}
+:host(.embedded-gallery) #panel{right:76px}
 #cluster button{pointer-events:auto}
 #eq-queue-pill{background:var(--material);-webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%);color:var(--text-primary);border:1px solid var(--material-border);padding:8px 12px;font-size:13px;font-weight:500;border-radius:999px;box-shadow:var(--shadow-floating);min-height:36px;transition:background-color .15s var(--ease-standard),border-color .15s var(--ease-standard),color .15s var(--ease-standard)}
 #eq-queue-pill:hover{background:var(--material-strong)}

@@ -21,8 +21,9 @@ is not set and the bridge used a custom state dir, add
    node "${EQ_CLI:-${MARKIT_HOME:-$HOME/Documents/Tools/markit}/eq.js}" drain --project "${EQ_PROJECT:-$PWD}"
    ```
    It claims every `queued` task in FIFO order and prints markdown task
-   blocks (note, URL, full element fingerprint). If it prints "No queued
-   tasks to claim.", stop and say so.
+   blocks (note, URL, full element fingerprint, action tag, and `New text:`
+   for `text` tasks). If it prints "No queued tasks to claim.", stop and
+   say so.
 2. Work the claimed tasks strictly in the printed order, one at a time.
    Single-writer rule: exactly one writer at a time, sequential only.
    A later task touching the same file must be applied against the
@@ -40,8 +41,8 @@ is not set and the bridge used a custom state dir, add
    node "${EQ_CLI:-${MARKIT_HOME:-$HOME/Documents/Tools/markit}/eq.js}" fail <taskId> --project "${EQ_PROJECT:-$PWD}" --reason "<why>"
    ```
    and move to the next task. Never guess at a match.
-5. Apply the task: for `action: "edit"` apply the note; for
-   `action: "delete"` remove the element (see below). Then immediately mark the task:
+5. Apply the task: for `action: "edit"` apply the note; for `action: "text"`,
+   `action: "duplicate"`, and `action: "delete"` see below. Then immediately mark the task:
    ```sh
    node "${EQ_CLI:-${MARKIT_HOME:-$HOME/Documents/Tools/markit}/eq.js}" done <taskId> --project "${EQ_PROJECT:-$PWD}" --note "<short result>"
    ```
@@ -55,6 +56,18 @@ is not set and the bridge used a custom state dir, add
   The note is the sentinel `Delete this element` — it carries no agent
   instruction. Still verify the fingerprint match is unique first
   (steps 3–4); if ambiguous or missing, `fail` loudly, never guess.
+- `action: "text"`: locate the unique fingerprinted element (steps 3–4),
+  then replace its text content (or form control `value` for
+  `input`/`textarea`/`select`) with `task.value` (the `New text:` line in
+  drain output, also present in the task JSON). Verify the new text, then
+  mark done. The note is the sentinel `Change text to "<value>"`. Never
+  destroy nested markup; if the element has nested element children or the
+  match is ambiguous/missing, `fail` loudly instead of guessing.
+- `action: "duplicate"`: locate the unique fingerprinted element (steps
+  3–4), clone it, and insert the clone immediately after the original in
+  the project source. Verify the clone, then mark done. The note is the
+  sentinel `Duplicate this element`. If the fingerprint is ambiguous or
+  missing, `fail` loudly, never guess.
 
 `kind` handling (still applies on top of `action` in version context):
 
@@ -63,7 +76,8 @@ is not set and the bridge used a custom state dir, add
 - `edit` with a `versionId`: feedback on that published preview.
   Regenerate the preview as a new standalone HTML file (see Versions)
   and publish it as a new version. Keep the original version's section
-  (`--section`) if it had one. Do not edit the stored preview.
+  (`--section`) if it had one. Do not edit the stored preview. The same
+  rule applies to `text` and `duplicate` tasks on a version preview.
 - `apply-version` with an element: port the fingerprinted element
   (structure and styles) from the stored preview into the real project
   source. Verify uniqueness in the project source as usual.
@@ -90,8 +104,11 @@ When the user asks for versions/iterations of a screen or section:
    `--section` name so the gallery groups them; omit `--section` for a
    single piece.
 3. Open the gallery and tell the user the URL from the running bridge, e.g.
-   `http://127.0.0.1:7331/gallery?project=<projectId>` (the landing page
-   at `http://127.0.0.1:7331/` shows the project id and links there).
+   `http://127.0.0.1:7331/gallery?project=<projectId>&token=<token>`.
+   Resolve the current project's tokenized gallery URL and snippet with
+   `node "${EQ_CLI:-${MARKIT_HOME:-$HOME/Documents/Tools/markit}/eq.js}" url --project "${EQ_PROJECT:-$PWD}"`
+   (the root page at `http://127.0.0.1:7331/` lists initialized projects
+   with tokenized gallery links).
    Then open the agent's structured question UI (OpenCode: `question`
    tool) and ask the user's opinion on every version made in the batch,
    one question per version, always including a `Decline to answer`

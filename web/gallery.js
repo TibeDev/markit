@@ -3,6 +3,7 @@
 
   var VERSIONS = window.VERSIONS || [];
   var PID = window.PID || '';
+  var TOKEN = window.TOKEN || '';
   var frame = document.getElementById('preview-frame');
   var box = document.getElementById('preview-box');
   var stage = document.getElementById('preview-stage');
@@ -26,7 +27,15 @@
   }
 
   function srcFor(id) {
-    return '/versions/' + encodeURIComponent(id) + '/preview?project=' + encodeURIComponent(PID) + '&gallery=1';
+    return (
+      '/versions/' +
+      encodeURIComponent(id) +
+      '/preview?project=' +
+      encodeURIComponent(PID) +
+      '&token=' +
+      encodeURIComponent(TOKEN) +
+      '&gallery=1'
+    );
   }
 
   function versionFor(id) {
@@ -157,6 +166,7 @@
 
   function showOne(id) {
     currentId = id;
+    window.__markitGalleryVersionId = id;
     var v = versionFor(id);
     renderSizes(v);
     if (!reducedMotion()) frame.classList.add('switching');
@@ -199,7 +209,7 @@
     applyMsg.textContent = 'Queuing apply…';
     fetch('/api/projects/' + encodeURIComponent(PID) + '/queue', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-EQ-Token': TOKEN },
       body: JSON.stringify({
         note: 'Apply version "' + label + '" to the project.',
         kind: 'apply-version',
@@ -223,6 +233,40 @@
         applyBtn.disabled = false;
       });
   });
+  function versionsSignature(list) {
+    return JSON.stringify(
+      (Array.isArray(list) ? list : []).map(function (v) {
+        return [v.id, v.label || '', v.section || null, v.sizes || []];
+      })
+    );
+  }
+
+  var versionsSig = versionsSignature(VERSIONS);
+  var checkingVersions = false;
+
+  function checkVersions() {
+    if (checkingVersions || !PID || !TOKEN || document.hidden) return;
+    checkingVersions = true;
+    fetch('/api/projects/' + encodeURIComponent(PID) + '/versions', {
+      headers: { 'X-EQ-Token': TOKEN },
+    })
+      .then(function (r) {
+        return r.ok ? r.json() : null;
+      })
+      .then(function (list) {
+        if (Array.isArray(list) && versionsSignature(list) !== versionsSig) location.reload();
+      })
+      .catch(function () {})
+      .then(function () {
+        checkingVersions = false;
+      });
+  }
+
+  setInterval(checkVersions, 1500);
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) checkVersions();
+  });
+
   var activeBtn = document.querySelector('.ver-btn.active');
   if (activeBtn) showOne(activeBtn.getAttribute('data-id'));
 })();

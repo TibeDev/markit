@@ -33,8 +33,11 @@ agent CLI, pass `--drain-cmd '<command>'`; any shell command works and
 is persisted in the state dir. Without it, Markit uses `opencode` when
 installed, else falls back to copying a prompt. Ask the user which agent
 CLI they use if unsure — never guess. `init` is idempotent — safe to
-re-run. It prints the project id, the state dir (outside the project),
-and the exact serve command.
+re-run. It prints the project id, the state dir (outside the project), the
+exact serve command, the tokenized script snippet, and the tokenized
+gallery URL. The token is generated once and stored in `project.json`;
+re-running `init` keeps it. Existing snippets without a token stop working;
+re-run `init` or `eq url --project "$PWD"` to print the new one.
 
 ## 3. Make the drain skill available
 
@@ -49,9 +52,12 @@ project-local skills folder into existence.
 
 Relay from the `init` output, verbatim where possible:
 
-- the serve command to start the bridge (one bridge per project/port)
+- the serve command to start the bridge (use `serve --all` to serve every
+  initialized project from one bridge, or `serve --project <path>` for one)
 - the exact one-line snippet to paste before `</body>` in their site's
-  HTML entry: `<script src="http://127.0.0.1:<port>/inject.js?project=<projectId>"></script>`
+  HTML entry: `<script src="http://127.0.0.1:<port>/inject.js?project=<projectId>&token=<token>"></script>`
+- the tokenized gallery URL:
+  `http://127.0.0.1:<port>/gallery?project=<projectId>&token=<token>`
 - queued edits drain via the `markit` skill or the queue panel's play
   button (configured with `--drain-cmd` or `EQ_DRAIN_CMD`)
 

@@ -88,11 +88,23 @@ If the bridge is down, start it in the background:
 node "${MARKIT_HOME:-$HOME/Documents/Tools/markit}/eq.js" serve --project "${EQ_PROJECT:-$PWD}"
 ```
 
+Use `serve --all` instead to serve every initialized project from one bridge.
+Resolve the current project's tokenized gallery URL and snippet without
+re-running init:
+
+```sh
+node "${MARKIT_HOME:-$HOME/Documents/Tools/markit}/eq.js" url --project "${EQ_PROJECT:-$PWD}"
+```
+
 Then open the gallery for the user — this is the point of the flow:
 
 ```sh
-xdg-open "http://127.0.0.1:7331/gallery?project=<projectId>"
+xdg-open "http://127.0.0.1:7331/gallery?project=<projectId>&token=<token>"
 ```
+
+The `url` command prints the exact tokenized URL; the root page at
+`http://127.0.0.1:7331/` also links each initialized project's tokenized
+gallery. Snippets and gallery/preview URLs without a token are rejected.
 
 ## 5. Ask for opinions
 
