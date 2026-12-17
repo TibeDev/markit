@@ -16,8 +16,8 @@ coding agent drains the queue in order, re-verifies every selector, and
 applies the change.
 
 Markit also publishes standalone HTML design variants to a gallery. Preview
-them side by side, pick an element inside a preview, or queue applying a
-variant to your project.
+each variant full-viewport from a floating panel, pick an element inside a
+preview, or queue applying a variant to your project.
 
 State lives outside your project. The only project change is one `<script>`
 line pasted into your site. See [Storage](#storage).
@@ -175,14 +175,22 @@ The skill enforces three rules:
 ```sh
 $EQ versions --clear --project "$PWD"
 $EQ publish --project "$PWD" --file /tmp/opencode/variant-a.html --label "Variant A"
-$EQ publish --project "$PWD" --file /tmp/opencode/hero-bold.html --section "Hero" --label "Bold"
+$EQ publish --project "$PWD" --file /tmp/opencode/hero-bold.html --section "Hero" --label "Bold" \
+  --size "Desktop=1440x900" --size "Mobile=390x844"
 $EQ versions --project "$PWD"
 ```
 
 `--section` is optional. Use it when the user asks for versions of
-different sections or things: the gallery gives each section its own
-container with its own version buttons, preview, fullscreen and Apply
-button instead of one flat list. Omit it for a single piece.
+different sections or things: the gallery groups the version buttons by
+section inside its overlay panel instead of one flat list. Omit it for a
+single piece.
+
+`--size` is optional and repeatable. Pass `Label=WIDTHxHEIGHT` in CSS
+pixels for each viewport the variant was made to be reviewed at, for
+example `--size "Desktop=1440x900" --size "Mobile=390x844"`. The gallery
+shows those sizes as buttons next to the variant buttons (no dropdown)
+and scales the preview to fit while keeping the iframe viewport at the
+exact prepared width. `Full` keeps the fluid full-viewport preview.
 
 `versions --clear` removes previously published versions from the state
 dir. The `markit-versions` skill runs it before each new batch, so the
@@ -196,10 +204,14 @@ Open the gallery at
 `http://127.0.0.1:7331/gallery?project=<projectId>` (also linked from the
 landing page).
 
-- Version buttons swap that container's preview. The newest version in
-  each container is selected first. Sections get separate containers.
-- The expand button opens the preview fullscreen.
-- The download button queues applying the picked version to your project.
+- The preview fills the viewport like the real site. A small ball in the
+  bottom right corner opens the floating versions panel; the ball or Escape
+  closes it.
+- Version buttons are grouped by section and swap the full-viewport
+  preview. The newest version is selected first.
+- Size buttons switch the preview between `Full` and each prepared
+  viewport size (`Desktop · 1440×900`, `Mobile · 390×844`).
+- The Apply button queues applying the picked version to your project.
 
 Previews get the overlay too, so picking inside a preview works like picking
 on the real site. Those tasks carry the `versionId`. Applying a version never
@@ -226,7 +238,7 @@ $XDG_STATE_HOME/markit/            (default ~/.local/state/markit/)
     project.json                    { id, path, origin?, drainCmd? }
     queue.json                      task array, written atomically
     versions/<versionId>/preview.html   published preview, verbatim
-    versions/<versionId>/meta.json      id, label, section, createdAt, sourceFilename, note
+    versions/<versionId>/meta.json      id, label, section, sizes, createdAt, sourceFilename, note
 ```
 
 Override the root with `--state-dir <dir>` or `EQ_STATE_DIR`. Spawned drain
@@ -254,8 +266,11 @@ through CLI drain and version publish.
 - `eq.js`: bridge server, CLI, task store, versions gallery. Start here.
 - `overlay.js`: the in-page UI (ball, pick popup, queue panel). Served at
   `/inject.js`, re-read from disk on every request.
+- `web/`: shared theme, page CSS, HTML templates, `layout.js` renderer,
+  and `gallery.js` client script.
 - `skill/`: agent skills for drain, project setup, and versions.
 - `test/eq.test.js`: `node --test`, built-ins only.
+- `LICENSE`: MIT.
 
 ### Tests
 
@@ -275,7 +290,7 @@ repo:
    elements: one with a unique id, one that needs an `:nth-of-type` path, one
    from a repeated component. Each selector should match exactly the clicked
    element. Queue two notes, reload, and confirm both persist.
-2. Publish two variants. Swap them in the gallery, go fullscreen, apply one,
+2. Publish two variants. Swap them in the gallery, apply one,
    and pick an element inside a preview. Tasks should carry `versionId`. The
    stored preview stays unchanged.
 3. Drain an apply-version task and a bogus-selector task. Expect `done` for

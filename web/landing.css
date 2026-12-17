@@ -1,0 +1,28 @@
+.page{max-width:760px;margin:0 auto;padding:clamp(32px,6vw,64px) 24px 64px}
+.brand{display:block;margin:0 0 40px}
+.logo{display:block;width:176px;height:auto}
+h1{font-size:clamp(28px,5vw,36px);line-height:1.12;letter-spacing:-.02em;font-weight:600;margin:0 0 10px}
+.lead{font-size:17px;line-height:1.5;color:var(--text-secondary);margin:0 0 32px;max-width:56ch}
+h2{font-size:20px;line-height:1.3;letter-spacing:-.01em;font-weight:600;margin:32px 0 12px}
+p{font-size:15px;line-height:1.55;margin:0 0 12px}
+p code{font-family:var(--font-mono);font-size:.92em;background:var(--surface-secondary);padding:2px 6px;border-radius:6px}
+.group{background:var(--surface);border:1px solid var(--separator);border-radius:16px;overflow:hidden}
+.row{display:flex;gap:16px;align-items:baseline;justify-content:space-between;padding:12px 16px;border-top:1px solid var(--separator);font-size:14px}
+.row:first-child{border-top:0}
+.row .label{color:var(--text-secondary);flex:0 0 auto}
+.row code{font-family:var(--font-mono);font-size:13px;text-align:right;word-break:break-all}
+.snippet{display:block;margin:0;background:var(--surface-secondary);border:1px solid var(--separator);border-radius:12px;padding:14px 16px;font-family:var(--font-mono);font-size:13px;line-height:1.5;color:var(--text-primary);white-space:pre-wrap;word-break:break-word}
+.actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:16px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 16px;border-radius:10px;background:var(--accent);color:var(--on-accent);font-size:14px;font-weight:600;text-decoration:none;transition:background-color .15s var(--ease-standard),transform .12s var(--ease-standard)}
+.btn:hover{background:var(--accent-hover)}
+.btn:active{transform:scale(.98)}
+.versions{list-style:none;margin:0;padding:0;background:var(--surface);border:1px solid var(--separator);border-radius:16px;overflow:hidden}
+.versions li{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;justify-content:space-between;padding:12px 16px;border-top:1px solid var(--separator);font-size:14px}
+.versions li:first-child{border-top:0}
+.versions small{font-size:12px;color:var(--text-secondary);font-variant-numeric:tabular-nums}
+.versions-empty{margin:0;padding:14px 16px;background:var(--surface);border:1px solid var(--separator);border-radius:16px;color:var(--text-secondary);font-size:14px}
+.hint{margin:32px 0 0;font-size:13px;color:var(--text-secondary)}
+@media (max-width:520px){
+  .row{flex-direction:column;gap:4px}
+  .row code{text-align:left}
+}

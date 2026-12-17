@@ -1,0 +1,76 @@
+:root,:host{
+  color-scheme:light dark;
+  --font-sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Arial,sans-serif;
+  --font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --canvas:#f5f5f7;
+  --surface:#ffffff;
+  --surface-secondary:#f2f2f7;
+  --surface-tertiary:#e5e5ea;
+  --text-primary:#1d1d1f;
+  --text-secondary:#6e6e73;
+  --text-tertiary:#8e8e93;
+  --separator:rgba(60,60,67,.18);
+  --control-border:#8e8e93;
+  --accent:#ffc46b;
+  --accent-hover:#ffd08a;
+  --accent-pressed:#f5b24c;
+  --on-accent:#3d2300;
+  --accent-strong:#9a4b00;
+  --accent-soft:rgba(255,196,107,.24);
+  --success:#248a3d;
+  --success-soft:rgba(36,138,61,.14);
+  --on-success:#ffffff;
+  --warning:#9a6700;
+  --warning-soft:rgba(154,103,0,.14);
+  --destructive:#d70015;
+  --destructive-soft:rgba(215,0,21,.10);
+  --destructive-soft-hover:rgba(215,0,21,.16);
+  --on-destructive:#ffffff;
+  --info:#0066d6;
+  --info-soft:rgba(0,102,214,.12);
+  --material:rgba(255,255,255,.82);
+  --material-strong:rgba(255,255,255,.92);
+  --material-border:rgba(60,60,67,.14);
+  --shadow-subtle:0 1px 2px rgba(0,0,0,.04);
+  --shadow-floating:0 8px 28px rgba(0,0,0,.12),0 1px 2px rgba(0,0,0,.06);
+  --focus:#9a4b00;
+  --ease-standard:cubic-bezier(.2,0,0,1);
+  --ease-enter:cubic-bezier(0,0,.2,1);
+  --ease-exit:cubic-bezier(.4,0,1,1);
+}
+@media (prefers-color-scheme:dark){
+  :root,:host{
+    --canvas:#000000;
+    --surface:#1c1c1e;
+    --surface-secondary:#2c2c2e;
+    --surface-tertiary:#3a3a3c;
+    --text-primary:#f5f5f7;
+    --text-secondary:#a1a1a6;
+    --text-tertiary:#8e8e93;
+    --separator:rgba(84,84,88,.65);
+    --control-border:#8e8e93;
+    --accent:#ffc46b;
+    --accent-hover:#ffd08a;
+    --accent-pressed:#f0b354;
+    --on-accent:#3d2300;
+    --accent-strong:#ffc46b;
+    --accent-soft:rgba(255,196,107,.16);
+    --success:#30d158;
+    --success-soft:rgba(48,209,88,.16);
+    --on-success:#002106;
+    --warning:#ffd60a;
+    --warning-soft:rgba(255,214,10,.16);
+    --destructive:#ff453a;
+    --destructive-soft:rgba(255,69,58,.16);
+    --destructive-soft-hover:rgba(255,69,58,.24);
+    --on-destructive:#1d1d1f;
+    --info:#64d2ff;
+    --info-soft:rgba(10,132,255,.20);
+    --material:rgba(28,28,30,.82);
+    --material-strong:rgba(28,28,30,.92);
+    --material-border:rgba(255,255,255,.10);
+    --shadow-subtle:0 1px 2px rgba(0,0,0,.18);
+    --shadow-floating:0 8px 28px rgba(0,0,0,.36),0 1px 2px rgba(0,0,0,.2);
+    --focus:#ffc46b;
+  }
+}

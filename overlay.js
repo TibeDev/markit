@@ -14,6 +14,7 @@
   var bridgeOrigin = scriptSrc ? base.origin : 'http://127.0.0.1:7331';
   var projectId = base.searchParams.get('project') || '';
   var versionId = base.searchParams.get('version') || null;
+  var embeddedGallery = base.searchParams.get('gallery') === '1';
   var apiQueue = bridgeOrigin + '/api/projects/' + encodeURIComponent(projectId) + '/queue';
   var apiDrain = bridgeOrigin + '/api/projects/' + encodeURIComponent(projectId) + '/drain';
 
@@ -147,81 +148,25 @@
   host.style.cssText =
     'position:fixed;top:0;left:0;width:0;height:0;z-index:2147483647;pointer-events:none;';
   var shadow = host.attachShadow({ mode: 'open' });
+  if (embeddedGallery) host.classList.add('embedded-gallery');
   shadow.innerHTML =
-    '<style>' +
-    ':host{font-family:system-ui,"Segoe UI",Roboto,sans-serif}' +
-    '@keyframes eqPop{from{opacity:0;transform:scale(.92) translateY(6px)}to{opacity:1;transform:none}}' +
-    '@keyframes eqUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}' +
-    '@keyframes eqTask{from{opacity:0;transform:translateX(8px)}to{opacity:1;transform:none}}' +
-    '@keyframes eqPulse{0%,100%{opacity:1}50%{opacity:.5}}' +
-    '@keyframes eqRing{0%{box-shadow:0 0 0 0 rgba(255,196,107,.65)}100%{box-shadow:0 0 0 14px rgba(255,196,107,0)}}' +
-    '#panel,#sel{position:fixed;width:330px;max-width:calc(100vw - 24px);max-height:66vh;overflow:auto;pointer-events:auto;background:#211F26;color:#E6E0E9;border:1px solid #39363F;border-radius:14px;padding:14px 16px;font-size:13px;line-height:1.45}' +
-    '#panel{right:12px;bottom:76px;animation:eqUp .25s cubic-bezier(.2,0,0,1)}' +
-    '#sel{left:12px;top:76px;right:auto;bottom:auto;animation:eqPop .22s cubic-bezier(.34,1.56,.64,1);transition:width .18s ease-out}' +
-    '#sel.choice{width:214px}' +
-    '#head{display:flex;align-items:center;gap:8px}' +
-    '#head strong{font-size:14px;color:#FFC46B}' +
-    '#conn{flex:1;font-size:11px;color:#A49DB0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
-    'button{cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid #938F99;background:#2B2930;color:#FFC46B;border-radius:999px;padding:6px 14px;font-size:12px;font-weight:600;transition:background .15s ease-out,transform .12s ease-out}' +
-    'button:hover{background:#38343F}' +
-    'button:active{transform:scale(.96)}' +
-    'button:focus-visible{outline:2px solid #FFC46B;outline-offset:2px}' +
-    'button.active{background:#FFC46B;color:#4A2A00;border-color:#FFC46B}' +
-    '#eq-act-edit{background:#FFC46B;color:#4A2A00;border-color:#FFC46B;padding:10px 14px;font-size:13px}' +
-    '#eq-act-delete{background:#633B48;color:#FFD8E4;border-color:#633B48;padding:10px 14px;font-size:13px}' +
-    '#eq-act-delete:hover{background:#7A4A5C}' +
-    '#eq-apply{background:#FFC46B;color:#4A2A00;border-color:#FFC46B}' +
-    '#cluster{position:fixed;right:12px;bottom:12px;display:flex;align-items:center;gap:10px;pointer-events:none}' +
-    '#cluster button{pointer-events:auto}' +
-    '#eq-queue-pill{background:#2B2930;color:#E6E0E9;border:1px solid #49454F;padding:9px 16px;font-size:12px}' +
-    '#eq-queue-pill:hover{background:#38343F}' +
-    '#eq-ballWrap{position:relative;width:48px;height:48px;flex:0 0 auto}' +
-    '#eq-ball{width:48px;height:48px;border-radius:50%;background:#FFC46B;color:#4A2A00;border:2px solid #141218;font-size:14px;font-weight:700;padding:0;transition:transform .15s ease-out}' +
-    '#eq-ball:hover{transform:scale(1.08)}' +
-    '#eq-ball:active{transform:scale(.94)}' +
-    '#eq-ball.active{background:#F57C00;color:#1D1B20}' +
-    '#eq-badge{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;border-radius:9px;background:#F2B8B5;color:#601410;font-size:11px;font-weight:700;line-height:18px;text-align:center;padding:0 4px;pointer-events:none;animation:eqPop .25s cubic-bezier(.34,1.56,.64,1)}' +
-    '#eq-badge.run{background:#FFC46B;color:#4A2A00;animation:eqPulse 1.2s ease-in-out infinite}' +
-    '#eq-queue-pill.running{border-color:#FFC46B;color:#FFC46B;animation:eqPulse 1.2s ease-in-out infinite}' +
-    '#eq-ball.running{animation:eqRing 1.2s ease-out infinite}' +
-    '#eq-ball.finished{background:#274E2D;color:#CDEBCB;border-color:#CDEBCB}' +
-    'textarea{width:100%;box-sizing:border-box;resize:none;margin-top:8px;border:1px solid #938F99;border-radius:10px;padding:9px 11px;font:inherit;background:#1D1B20;color:#E6E0E9;transition:border-color .15s ease-out}' +
-    'textarea:focus{outline:2px solid #FFC46B;outline-offset:1px;border-color:#FFC46B}' +
-    '#err,#panelErr{background:#5C2B29;border:1px solid #8C4A46;border-radius:10px;padding:8px 10px;margin-top:8px;color:#F9DEDC}' +
-    '#actRow{display:flex;gap:8px}' +
-    '#actRow button{flex:1;padding:12px 16px}' +
-    '#actRow .ic{width:18px;height:18px}' +
-    '#actRow[hidden],.acts[hidden]{display:none}' +
-    '.task{border-top:1px solid #39363F;padding:9px 0;animation:eqTask .2s ease-out}' +
-    '.pill{display:inline-block;font-size:10px;font-weight:700;border-radius:999px;padding:2px 9px;background:#6B4300;color:#FFDEA3}' +
-    '.pill.claimed{background:#3F4A5C;color:#D3E3F5;animation:eqPulse 1.2s ease-in-out infinite}.pill.failed{background:#5C2B29;color:#FFDAD6}' +
-    '.meta{font-size:11px;color:#A49DB0;word-break:break-all}' +
-    '.note{white-space:pre-wrap;word-break:break-word}' +
-    '.fail{color:#FFB4AB;font-size:12px;margin-top:2px}' +
-    '.acts{margin-top:5px;display:flex;gap:6px}' +
-    '#hl{position:fixed;pointer-events:none;border:2px solid #FFC46B;background:rgba(255,196,107,.12);border-radius:4px;z-index:2147483646;transition:top .07s ease-out,left .07s ease-out,width .07s ease-out,height .07s ease-out}' +
-    '#tip{position:fixed;pointer-events:none;background:#E6E0E9;color:#322F35;font-size:11px;border-radius:999px;padding:5px 12px;z-index:2147483647;max-width:320px;word-break:break-word}' +
-    '.ic{width:16px;height:16px;flex:0 0 auto}' +
-    '#eq-ball .ic{width:24px;height:24px}' +
-    '#close{padding:6px 9px;margin-left:2px}' +
-    '.task:hover{background:#2B2930;border-radius:8px}' +
-    '@media (prefers-reduced-motion:reduce){#panel,#sel,.task,#eq-badge,#eq-badge.run,#eq-ball.running,#eq-queue-pill.running{animation:none}button,#eq-ball,#hl,textarea{transition:none}}' +
-    '</style>' +
-    '<div id="hl" hidden></div><div id="tip" hidden></div>' +
-    '<div id="cluster">' +
-    '<button id="eq-queue-pill" type="button" title="Queue" aria-expanded="false" aria-controls="panel">' + ICONS.list + '<span id="eq-pill-count">0</span></button>' +
-    '<span id="eq-ballWrap"><button id="eq-ball" type="button" title="markit — pick an element" aria-label="markit: pick element" aria-pressed="false">' + ICONS.markit + '</button><span id="eq-badge" hidden>0</span></span>' +
-    '</div>' +
-    '<div id="sel" role="dialog" aria-label="Edit or delete element" hidden>' +
-    '<div id="actRow"><button id="eq-act-edit" type="button" title="Edit" aria-label="Edit">' + ICONS.edit + '</button><button id="eq-act-delete" type="button" title="Delete" aria-label="Delete">' + ICONS.trash + '</button></div>' +
-    '<div id="editBlock" hidden><textarea id="note" rows="3" aria-label="Describe the change" placeholder="Describe the change… (Enter to queue)"></textarea></div>' +
-    '<div id="err" role="alert" hidden></div>' +
-    '</div>' +
-    '<div id="panel" role="dialog" aria-label="Queue" hidden>' +
-    '<div id="head"><strong>Queue</strong><span id="conn" aria-live="polite">connecting…</span><button id="eq-apply" type="button" title="Start agent drain" aria-label="Apply queue">' + ICONS.play + '</button><button id="refresh" type="button" title="Refresh" aria-label="Refresh">' + ICONS.refresh + '</button><button id="close" type="button" title="Close queue" aria-label="Close queue">' + ICONS.close + '</button></div>' +
-    '<div id="panelErr" role="alert" hidden></div>' +
-    '<div id="list"></div>' +
-    '</div>';
+    `<style>/*__THEME_CSS__*/
+/*__OVERLAY_CSS__*/</style>
+<div id="hl" hidden></div><div id="tip" hidden></div>
+<div id="cluster">
+<button id="eq-queue-pill" type="button" title="Queue" aria-expanded="false" aria-controls="panel">${ICONS.list}<span>Queue</span><span id="eq-pill-count">0</span></button>
+<span id="eq-ballWrap"><button id="eq-ball" type="button" title="markit — pick an element" aria-label="markit: pick an element" aria-pressed="false">${ICONS.markit}</button><span id="eq-badge" hidden>0</span></span>
+</div>
+<div id="sel" role="dialog" aria-label="Edit or delete element" hidden>
+<div id="actRow"><button id="eq-act-edit" type="button" title="Edit" aria-label="Edit">${ICONS.edit}<span>Edit</span></button><button id="eq-act-delete" type="button" title="Delete" aria-label="Delete">${ICONS.trash}<span>Delete</span></button></div>
+<div id="editBlock" hidden><textarea id="note" rows="3" aria-label="Describe the change" placeholder="Describe the change… (Enter to queue)"></textarea></div>
+<div id="err" role="alert" hidden></div>
+</div>
+<div id="panel" role="dialog" aria-label="Queue" hidden>
+<div id="head"><strong>Queue</strong><span id="conn" aria-live="polite">connecting…</span><button id="eq-apply" type="button" title="Start agent drain" aria-label="Apply queue">${ICONS.play}</button><button id="refresh" type="button" title="Refresh" aria-label="Refresh">${ICONS.refresh}</button><button id="close" type="button" title="Close queue" aria-label="Close queue">${ICONS.close}</button></div>
+<div id="panelErr" role="alert" hidden></div>
+<div id="list"></div>
+</div>`;
   (document.body || document.documentElement).appendChild(host);
 
   function $(sel) {
@@ -259,6 +204,50 @@
   var pollTimer = null;
   var lastTipEl = null;
   var lastTipText = '';
+  var lastListSig = '';
+  var knownTaskIds = {};
+  var lastCount = -1;
+  var reduceQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+
+  function prefersReducedMotion() {
+    return !!(reduceQuery && reduceQuery.matches);
+  }
+
+  function bumpEl(el) {
+    el.classList.remove('bump');
+    void el.offsetWidth;
+    el.classList.add('bump');
+  }
+
+  function showPop(el) {
+    if (el._hideTimer) {
+      clearTimeout(el._hideTimer);
+      el._hideTimer = 0;
+    }
+    if (el.hidden) {
+      el.hidden = false;
+      void el.offsetWidth;
+    }
+    el.classList.add('open');
+  }
+
+  function hidePop(el) {
+    if (el.hidden) return;
+    el.classList.remove('open');
+    if (prefersReducedMotion()) {
+      if (el._hideTimer) {
+        clearTimeout(el._hideTimer);
+        el._hideTimer = 0;
+      }
+      el.hidden = true;
+      return;
+    }
+    if (el._hideTimer) clearTimeout(el._hideTimer);
+    el._hideTimer = setTimeout(function () {
+      el.hidden = true;
+      el._hideTimer = 0;
+    }, 190);
+  }
 
   function showError(msg) {
     if (msg) {
@@ -272,7 +261,7 @@
 
   function setConn(ok, text, mode) {
     connEl.textContent = text || (ok ? 'bridge connected' : 'bridge unreachable');
-    connEl.style.color = mode === 'run' ? '#FFC46B' : ok ? '#8FD694' : '#FFB4AB';
+    connEl.style.color = mode === 'run' ? 'var(--accent-strong)' : ok ? 'var(--success)' : 'var(--destructive)';
   }
 
   function showPanelError(msg) {
@@ -297,6 +286,8 @@
   }
 
   function setCount(n, runN) {
+    var changed = lastCount !== -1 && lastCount !== n;
+    lastCount = n;
     pillCountEl.textContent = String(n);
     ballEl.setAttribute('aria-label', n > 0 ? 'markit, ' + n + ' queued task' + (n > 1 ? 's' : '') : 'markit');
     lastRunN = runN || 0;
@@ -309,6 +300,10 @@
       badgeEl.textContent = n > 99 ? '99+' : String(n);
     } else {
       badgeEl.hidden = true;
+    }
+    if (changed) {
+      bumpEl(pillCountEl);
+      if (n > 0) bumpEl(badgeEl);
     }
   }
 
@@ -328,25 +323,28 @@
     ballEl.classList.add('active');
     ballEl.setAttribute('aria-pressed', 'true');
     queuePill.setAttribute('aria-expanded', 'false');
-    panel.hidden = true;
-    selEl.hidden = true;
+    hidePop(panel);
+    hidePop(selEl);
     prevCursor = document.documentElement ? document.documentElement.style.cursor : '';
     if (document.documentElement) document.documentElement.style.cursor = 'crosshair';
   }
 
   function openPanel() {
     stopPick();
-    selEl.hidden = true;
-    panel.hidden = false;
+    hidePop(selEl);
+    showPop(panel);
     queuePill.setAttribute('aria-expanded', 'true');
     loadQueue();
     $('#close').focus();
   }
 
   function closePanel() {
-    panel.hidden = true;
+    hidePop(panel);
     queuePill.setAttribute('aria-expanded', 'false');
-    if (selected) selEl.hidden = false;
+    if (selected) {
+      showPop(selEl);
+      if (selTargetEl) positionSel(selTargetEl);
+    }
   }
 
   function inHost(e) {
@@ -396,14 +394,14 @@
 
   function onKeyDown(e) {
     if (e.key !== 'Escape') return;
-    if (!selEl.hidden) {
+    if (selEl.classList.contains('open')) {
       selected = null;
       selTargetEl = null;
       noteEl.value = '';
-      selEl.hidden = true;
+      hidePop(selEl);
       showError('');
       startPick();
-    } else if (!panel.hidden) {
+    } else if (panel.classList.contains('open')) {
       closePanel();
     } else if (pickMode) {
       stopPick();
@@ -426,7 +424,7 @@
 
   function positionSel(el) {
     var r = el.getBoundingClientRect();
-    var w = selEl.offsetWidth || 330;
+    var w = Math.min(selEl.classList.contains('choice') ? 236 : 340, window.innerWidth - 24);
     var h = selEl.offsetHeight || 180;
     var top = r.bottom + 8;
     if (top + h > window.innerHeight - 8) top = r.top - h - 8;
@@ -444,25 +442,38 @@
     selTargetEl = el;
     showChoice();
     stopPick();
-    panel.hidden = true;
-    selEl.hidden = false;
+    hidePop(panel);
+    showPop(selEl);
     positionSel(el);
     showError('');
     actEditEl.focus();
   }
 
   function renderTasks(tasks) {
+    var sig = tasks.map(function (t) {
+      return [
+        t.id, t.status, t.note, t.kind || '', t.action || '', t.createdAt || '',
+        relTime(t.createdAt), t.versionId || '', t.agentNote || '',
+        t.element && t.element.selector ? t.element.selector : '',
+      ].join('\u0001');
+    }).join('\u0002');
+    if (sig === lastListSig) return;
+    lastListSig = sig;
     listEl.innerHTML = '';
     if (!tasks.length) {
+      knownTaskIds = {};
       var empty = document.createElement('div');
-      empty.className = 'meta';
+      empty.className = 'meta empty';
       empty.textContent = 'Queue empty.';
       listEl.appendChild(empty);
       return;
     }
+    var nextKnown = {};
     tasks.forEach(function (t) {
+      var isNew = !knownTaskIds[t.id];
+      nextKnown[t.id] = true;
       var wrap = document.createElement('div');
-      wrap.className = 'task';
+      wrap.className = 'task' + (isNew ? ' enter' : '');
       var html =
         '<div><span class="pill ' + esc(t.status) + '">' + esc(t.status === 'claimed' ? 'processing' : t.status) + '</span> ' +
         '<span class="meta">' + esc(relTime(t.createdAt)) + (t.versionId ? ' · v ' + esc(t.versionId) : '') + ' · ' + esc(t.kind || 'edit') + (t.action === 'delete' ? ' · delete' : '') + '</span></div>' +
@@ -487,7 +498,7 @@
           startEdit(wrap, t);
         });
         delBtn.addEventListener('click', function () {
-          deleteTask(t.id, wrap);
+          deleteTask(t.id);
         });
         acts.appendChild(editBtn);
         acts.appendChild(delBtn);
@@ -495,6 +506,7 @@
       }
       listEl.appendChild(wrap);
     });
+    knownTaskIds = nextKnown;
   }
 
   function startEdit(wrap, t) {
@@ -502,6 +514,7 @@
     var noteDiv = wrap.querySelector('.note');
     var old = t.note;
     editingTaskId = t.id;
+    lastListSig = '';
     var origActs = wrap.querySelector('.acts');
     if (origActs) origActs.hidden = true;
     noteDiv.innerHTML = '';
@@ -556,7 +569,7 @@
     });
   }
 
-  function deleteTask(id, wrapEl) {
+  function deleteTask(id) {
     fetch(apiQueue + '/' + encodeURIComponent(id), { method: 'DELETE' })
       .then(function (r) {
         return r.json().then(function (d) {
@@ -565,18 +578,7 @@
         });
       })
       .then(function () {
-        if (wrapEl) {
-          var remaining = listEl.querySelectorAll('.task').length - 1;
-          wrapEl.remove();
-          if (remaining <= 0) {
-            var e = document.createElement('div');
-            e.className = 'meta';
-            e.textContent = 'Queue empty.';
-            listEl.appendChild(e);
-          }
-          var n = parseInt(pillCountEl.textContent, 10) || 0;
-          setCount(Math.max(0, n - 1), lastRunN);
-        }
+        return loadQueue();
       })
       .catch(function (err) {
         showPanelError('Could not delete task: ' + err.message);
@@ -671,8 +673,8 @@
     startPick();
   });
   queuePill.addEventListener('click', function () {
-    if (panel.hidden) openPanel();
-    else closePanel();
+    if (panel.classList.contains('open')) closePanel();
+    else openPanel();
   });
   actEditEl.addEventListener('click', function () {
     showEdit();
@@ -716,7 +718,7 @@
         selected = null;
         selTargetEl = null;
         noteEl.value = '';
-        selEl.hidden = true;
+        hidePop(selEl);
         showError('');
         setConn(true, 'bridge connected · ' + bridgeOrigin);
         loadQueue();
