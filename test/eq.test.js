@@ -331,7 +331,12 @@ test('HTTP landing snippet, inject.js, CORS preflight', async () => {
     assert.ok(r.text.includes('eqRing'));
     assert.ok(r.text.includes('#eq-badge.run'));
     assert.ok(r.text.includes('function flashDone'));
-    assert.ok(r.text === fs.readFileSync(path.join(__dirname, '..', 'overlay.js'), 'utf8'));
+    const overlaySrc = fs.readFileSync(path.join(__dirname, '..', 'overlay.js'), 'utf8');
+    const layoutSrc = require(path.join(__dirname, '..', 'web', 'layout.js'));
+    assert.ok(r.text === layoutSrc.injectOverlayAssets(overlaySrc));
+    assert.ok(r.text.includes('--accent:#ffc46b'));
+    assert.ok(!r.text.includes('/*__THEME_CSS__*/'));
+    assert.ok(!r.text.includes('/*__OVERLAY_CSS__*/'));
 
     r = await req(base, 'GET', '/inject.js?project=0000000000000000');
     assert.equal(r.status, 404);
@@ -637,8 +642,16 @@ test('versions: sections publish via CLI and group gallery buttons', async () =>
   await withServer(ctx, async (base) => {
     const r = await req(base, 'GET', '/gallery?project=' + ctx.projectId);
     assert.equal(r.status, 200);
-    assert.equal((r.text.match(/class="ver-panel"/g) || []).length, 3, 'one container per section');
-    assert.equal((r.text.match(/class="preview-frame"/g) || []).length, 3, 'one preview per section');
+    assert.equal((r.text.match(/class="ver-panel"/g) || []).length, 0, 'no separate section containers');
+    assert.equal((r.text.match(/class="ver-group"/g) || []).length, 3, 'categories in floating panel');
+    assert.equal((r.text.match(/class="preview-frame"/g) || []).length, 1, 'one full-width preview');
+    assert.equal((r.text.match(/class="gallery-panel"/g) || []).length, 1, 'one floating panel');
+    assert.ok(r.text.includes('class="gallery-panel"'), 'panel exists');
+    assert.ok(r.text.includes('id="gallery-panel"'), 'panel id');
+    assert.ok(r.text.includes('hidden>'), 'panel closed by default');
+    assert.equal((r.text.match(/class="gallery-ball"/g) || []).length, 1, 'one floating ball');
+    assert.ok(r.text.includes('class="ver-btn active" aria-pressed="true" data-id="' + plain.id + '"'), 'latest version active');
+    assert.equal((r.text.match(/class="ver-btn active"/g) || []).length, 1, 'single active version');
     assert.ok(r.text.includes('id="ver-group-0">Hero</h2>'), 'Hero heading');
     assert.ok(r.text.includes('id="ver-group-1">Pricing</h2>'), 'Pricing heading');
     assert.ok(r.text.includes('id="ver-group-2">Other</h2>'), 'Ungrouped heading');
@@ -653,6 +666,66 @@ test('versions: sections publish via CLI and group gallery buttons', async () =>
   });
 });
 
+test('versions: publish stores prepared sizes and gallery shows size button list', async () => {
+  const { root, project, stateDir, ctx } = setup();
+  const srcDir = path.join(root, 'src');
+  fs.mkdirSync(srcDir);
+  const a = path.join(srcDir, 'a.html');
+  const b = path.join(srcDir, 'b.html');
+  fs.writeFileSync(a, '<html><body>a</body></html>');
+  fs.writeFileSync(b, '<html><body>b</body></html>');
+
+  const bare = eq.publishVersion(ctx, { file: b, label: 'Bare', sizes: ['768x1024'] });
+  assert.deepEqual(bare.sizes, [{ label: '768×1024', width: 768, height: 1024 }]);
+
+  const r1 = runCli([
+    'publish', '--project', project, '--state-dir', stateDir,
+    '--file', a, '--label', 'Calm',
+    '--size', 'Desktop=1440x900', '--size', 'Mobile=390×844',
+  ]);
+  assert.equal(r1.status, 0, r1.stderr);
+  const first = eq.listVersions(ctx).find((v) => v.label === 'Calm');
+  assert.deepEqual(first.sizes, [
+    { label: 'Desktop', width: 1440, height: 900 },
+    { label: 'Mobile', width: 390, height: 844 },
+  ]);
+
+  const bad = runCli([
+    'publish', '--project', project, '--state-dir', stateDir,
+    '--file', a, '--label', 'Bad', '--size', 'nonsense',
+  ]);
+  assert.notEqual(bad.status, 0);
+  assert.match(bad.stderr, /--size must look like/);
+
+  const badRange = runCli([
+    'publish', '--project', project, '--state-dir', stateDir,
+    '--file', a, '--label', 'Bad2', '--size', 'Huge=99999x900',
+  ]);
+  assert.notEqual(badRange.status, 0);
+  assert.match(badRange.stderr, /between 1 and 10000/);
+
+  await withServer(ctx, async (base) => {
+    const api = await req(base, 'GET', '/api/projects/' + ctx.projectId + '/versions');
+    assert.equal(api.status, 200);
+    assert.deepEqual(api.json.find((v) => v.label === 'Calm').sizes, first.sizes);
+
+    const r = await req(base, 'GET', '/gallery?project=' + ctx.projectId);
+    assert.equal(r.status, 200);
+    assert.ok(!r.text.includes('<select'));
+    assert.ok(r.text.includes('class="size-buttons"'));
+    assert.ok(r.text.includes('data-id="' + first.id + '"'));
+    assert.ok(!r.text.includes('class="size-btn'), 'size buttons rendered once by client');
+    assert.ok(r.text.includes('"sizes":[{"label":"Desktop","width":1440,"height":900}'));
+    assert.ok(r.text.includes('src="/gallery.js"'));
+    const js = await req(base, 'GET', '/gallery.js');
+    assert.equal(js.status, 200);
+    assert.ok(js.text.includes('function applySize(size)'));
+    assert.ok(js.text.includes('function renderSizes(v)'));
+    assert.ok(js.text.includes("(s.label || '') + '|' + s.width + 'x' + s.height"));
+    assert.ok(js.text.includes("s.label + ' · ' + s.width + '×' + s.height"));
+  });
+});
+
 test('preview route injects overlay unless raw=1; gallery renders; version task persists versionId/kind', async () => {
   const { root, project, ctx } = setup();
   const src = path.join(root, 'preview-src.html');
@@ -663,6 +736,10 @@ test('preview route injects overlay unless raw=1; gallery renders; version task 
     let r = await req(base, 'GET', '/versions/' + meta.id + '/preview?project=' + ctx.projectId);
     assert.equal(r.status, 200);
     assert.ok(r.text.includes('/inject.js?project=' + ctx.projectId + '&version=' + meta.id), r.text);
+
+    r = await req(base, 'GET', '/versions/' + meta.id + '/preview?project=' + ctx.projectId + '&gallery=1');
+    assert.equal(r.status, 200);
+    assert.ok(r.text.includes('/inject.js?project=' + ctx.projectId + '&version=' + meta.id + '&gallery=1'), r.text);
 
     r = await req(base, 'GET', '/versions/' + meta.id + '/preview?raw=1&project=' + ctx.projectId);
     assert.equal(r.status, 200);
@@ -678,12 +755,18 @@ test('preview route injects overlay unless raw=1; gallery renders; version task 
     r = await req(base, 'GET', '/gallery?project=' + ctx.projectId);
     assert.equal(r.status, 200);
     assert.ok(r.text.includes('Variant A'));
-    assert.ok(r.text.includes('class="logo"'));
+    assert.ok(!r.text.includes('class="logo"'), 'no top bar/logo');
+    assert.ok(r.text.includes('class="gallery-ball"'));
+    assert.ok(r.text.includes('id="gallery-panel"'));
+    assert.ok(r.text.includes('src="/gallery.js"'));
+    const galleryJs = await req(base, 'GET', '/gallery.js');
+    assert.equal(galleryJs.status, 200);
+    assert.ok(galleryJs.text.includes('&gallery=1'));
     assert.ok(r.text.includes('href="/favicon.svg"'));
     assert.ok(!r.text.includes('compareSelect'));
     assert.ok(!r.text.includes('compareToggle'));
-    assert.ok(r.text.includes('class="fs-btn"'));
-    assert.ok(r.text.includes('requestFullscreen'));
+    assert.ok(!r.text.includes('class="fs-btn"'));
+    assert.ok(!r.text.includes('requestFullscreen'));
     assert.ok(r.text.includes('class="apply-btn"'));
     assert.ok(r.text.includes('aria-pressed'));
     assert.ok(r.text.includes('var PID='));

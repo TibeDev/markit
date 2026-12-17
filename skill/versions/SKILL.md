@@ -30,13 +30,27 @@ Default to 3 versions unless the user specified a count. Each version:
 - short label naming the direction (for example `Calm light`,
   `Bold dark`, `Playful rounded`)
 
+Decide which viewport sizes the variants are meant to be reviewed at, and
+build the HTML so it holds up at those widths (responsive CSS, no
+overflow). For a normal page hero or landing piece that usually means
+desktop and mobile; for a fixed widget pick the sizes that make sense.
+Pass the same sizes for every variant in a section, for example:
+
+```sh
+--size "Desktop=1440x900" --size "Mobile=390x844"
+```
+
+A size is `Label=WIDTHxHEIGHT` in CSS pixels. The gallery shows them as
+buttons (never a dropdown), with a `Full` button for the current
+full-width preview.
+
 If the user asks for versions of different sections or things (for
 example a hero and a pricing card), keep them separate: give each
 section/thing its own 3 versions and pass `--section "<section name>"`
-when publishing. The gallery gives each section its own container with
-its own version buttons, preview, fullscreen and Apply button instead
-of one flat list. Labels only need to be distinct within a section. Do
-not mix variants of different sections into one group.
+when publishing. The gallery groups variant buttons by section inside
+its floating overlay panel; one shared preview fills the viewport. Labels
+only need to be distinct within a section. Do not mix variants of
+different sections into one group.
 
 Write files outside the project, e.g. `/tmp/opencode/markit-variants/`.
 
@@ -52,10 +66,13 @@ node "${MARKIT_HOME:-$HOME/Documents/Tools/markit}/eq.js" versions --clear --pro
 Then publish each new version:
 
 ```sh
-node "${MARKIT_HOME:-$HOME/Documents/Tools/markit}/eq.js" publish --project "${EQ_PROJECT:-$PWD}" --file /tmp/opencode/markit-variants/<file>.html --section "<section>" --label "<label>"
+node "${MARKIT_HOME:-$HOME/Documents/Tools/markit}/eq.js" publish --project "${EQ_PROJECT:-$PWD}" --file /tmp/opencode/markit-variants/<file>.html --section "<section>" --label "<label>" --size "Desktop=1440x900" --size "Mobile=390x844"
 ```
 
-Omit `--section` when the request is for one piece.
+Omit `--section` when the request is for one piece. Repeat the same
+`--size` flags you chose for every variant in the section. Omit `--size`
+only when no particular viewport matters (for example a small text
+block).
 
 `publish` copies the preview into the state dir and prints the version
 id. Keep the label ↔ id list for your final message. Clearing and
@@ -81,8 +98,10 @@ xdg-open "http://127.0.0.1:7331/gallery?project=<projectId>"
 
 Print the gallery URL, the labels you published grouped by section (when
 sections were used), and how picking works:
-click a version button to preview, expand button for fullscreen,
-download/apply button queues applying that version to the project, and
+open the floating panel from the ball in the bottom right corner, click a
+version button to preview, use the size buttons to switch between `Full`
+and the prepared viewport sizes, the Apply button queues applying that
+version to the project, and
 clicking elements inside a preview queues edit tasks for the agent.
 Applying happens when the queue drains (the `markit` skill or the
 queue panel's play button) — say so plainly if the user expects an
