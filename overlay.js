@@ -139,7 +139,7 @@
     refresh: '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>',
     close: '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 6 6 18M6 6l12 12"/></svg>',
     check: '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg>',
-    cursor: '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 3l7.07 16.97 2.51-7.39 7.39-2.51L3 3z"/><path d="M13 13l7 7"/></svg>',
+    markit: '<svg class="ic" width="24" height="24" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true" focusable="false"><path d="M28 104V28h76v32H60v44Z"/><path d="M152 28h76v76h-32V60h-44Z"/><path d="M28 152v76h76v-32H60v-44Z"/><path d="M228 152v76h-76v-32h44v-44Z"/><rect x="92" y="92" width="72" height="72" rx="12"/></svg>',
   };
 
   var host = document.createElement('div');
@@ -202,7 +202,7 @@
     '#hl{position:fixed;pointer-events:none;border:2px solid #FFC46B;background:rgba(255,196,107,.12);border-radius:4px;z-index:2147483646;transition:top .07s ease-out,left .07s ease-out,width .07s ease-out,height .07s ease-out}' +
     '#tip{position:fixed;pointer-events:none;background:#E6E0E9;color:#322F35;font-size:11px;border-radius:999px;padding:5px 12px;z-index:2147483647;max-width:320px;word-break:break-word}' +
     '.ic{width:16px;height:16px;flex:0 0 auto}' +
-    '#eq-ball .ic{width:22px;height:22px}' +
+    '#eq-ball .ic{width:24px;height:24px}' +
     '#close{padding:6px 9px;margin-left:2px}' +
     '.task:hover{background:#2B2930;border-radius:8px}' +
     '@media (prefers-reduced-motion:reduce){#panel,#sel,.task,#eq-badge,#eq-badge.run,#eq-ball.running,#eq-queue-pill.running{animation:none}button,#eq-ball,#hl,textarea{transition:none}}' +
@@ -210,7 +210,7 @@
     '<div id="hl" hidden></div><div id="tip" hidden></div>' +
     '<div id="cluster">' +
     '<button id="eq-queue-pill" type="button" title="Queue" aria-expanded="false" aria-controls="panel">' + ICONS.list + '<span id="eq-pill-count">0</span></button>' +
-    '<span id="eq-ballWrap"><button id="eq-ball" type="button" title="markit — pick an element" aria-label="markit: pick element" aria-pressed="false">' + ICONS.cursor + '</button><span id="eq-badge" hidden>0</span></span>' +
+    '<span id="eq-ballWrap"><button id="eq-ball" type="button" title="markit — pick an element" aria-label="markit: pick element" aria-pressed="false">' + ICONS.markit + '</button><span id="eq-badge" hidden>0</span></span>' +
     '</div>' +
     '<div id="sel" role="dialog" aria-label="Edit or delete element" hidden>' +
     '<div id="actRow"><button id="eq-act-edit" type="button" title="Edit" aria-label="Edit">' + ICONS.edit + '</button><button id="eq-act-delete" type="button" title="Delete" aria-label="Delete">' + ICONS.trash + '</button></div>' +
@@ -292,7 +292,7 @@
     if (finishTimer) clearTimeout(finishTimer);
     finishTimer = setTimeout(function () {
       ballEl.classList.remove('finished');
-      ballEl.innerHTML = ICONS.cursor;
+      ballEl.innerHTML = ICONS.markit;
     }, 2500);
   }
 

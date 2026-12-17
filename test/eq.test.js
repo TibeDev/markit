@@ -289,12 +289,28 @@ test('HTTP landing snippet, inject.js, CORS preflight', async () => {
     assert.equal(r.status, 200);
     assert.ok(!r.text.includes('javascript:'));
     assert.ok(r.text.includes('&lt;script src=&quot;http://127.0.0.1:' + port + '/inject.js?project=' + ctx.projectId + '&quot;&gt;&lt;/script&gt;'));
+    assert.ok(r.text.includes('class="logo"'));
+    assert.ok(r.text.includes('href="/favicon.svg"'));
+
+    r = await req(base, 'GET', '/logo-amber.svg');
+    assert.equal(r.status, 200);
+    assert.match(r.headers.get('content-type'), /image\/svg\+xml/);
+    assert.ok(r.text.includes('#FFC46B'));
+
+    r = await req(base, 'GET', '/favicon.svg');
+    assert.equal(r.status, 200);
+    assert.match(r.headers.get('content-type'), /image\/svg\+xml/);
+
+    r = await req(base, 'GET', '/favicon.ico');
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('content-type'), 'image/x-icon');
 
     r = await req(base, 'GET', '/inject.js?project=' + ctx.projectId);
     assert.equal(r.status, 200);
     assert.match(r.headers.get('content-type'), /text\/javascript/);
     assert.ok(r.text.includes('markit-host'));
     assert.ok(r.text.includes('id="eq-ball"'));
+    assert.ok(r.text.includes('ICONS.markit'));
     assert.ok(r.text.includes('id="eq-act-delete"'));
     assert.ok(r.text.includes('function positionSel'));
     assert.ok(r.text.includes('selEl.style.top'));
@@ -617,6 +633,8 @@ test('preview route injects overlay unless raw=1; gallery renders; version task 
     r = await req(base, 'GET', '/gallery?project=' + ctx.projectId);
     assert.equal(r.status, 200);
     assert.ok(r.text.includes('Variant A'));
+    assert.ok(r.text.includes('class="logo"'));
+    assert.ok(r.text.includes('href="/favicon.svg"'));
     assert.ok(!r.text.includes('compareSelect'));
     assert.ok(!r.text.includes('compareToggle'));
     assert.ok(r.text.includes('id="fsBtn"'));

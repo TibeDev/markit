@@ -459,6 +459,19 @@ function esc(s) {
     .replace(/'/g, '&#39;');
 }
 
+const BRAND_FILES = {
+  '/favicon.svg': ['favicon.svg', 'image/svg+xml'],
+  '/favicon.ico': ['favicon.ico', 'image/x-icon'],
+  '/apple-touch-icon.png': ['apple-touch-icon.png', 'image/png'],
+  '/logo-amber.svg': ['logo-amber.svg', 'image/svg+xml'],
+};
+const BRAND_HEAD =
+  '<link rel="icon" href="/favicon.svg" type="image/svg+xml">' +
+  '<link rel="icon" href="/favicon.ico" sizes="any">' +
+  '<link rel="apple-touch-icon" href="/apple-touch-icon.png">' +
+  '<meta name="theme-color" content="#FFC46B">';
+const BRAND_LOGO = '<img class="logo" src="/logo-amber.svg" alt="Markit" width="208" height="64">';
+
 function landingPage(ctx, port) {
   const snippet =
     '<script src="http://127.0.0.1:' +
@@ -474,9 +487,10 @@ function landingPage(ctx, port) {
     : '<p>No versions published yet.</p>';
   return (
     '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
-    '<title>markit bridge</title>' +
-    '<style>body{font-family:system-ui,"Segoe UI",Roboto,sans-serif;margin:2rem;max-width:44rem;background:#141218;color:#E6E0E9}h1,h2{color:#FFC46B}code{background:#2B2930;color:#FFC46B;padding:.1em .3em;border-radius:6px}a{color:#FFC46B}</style>' +
+    '<title>markit bridge</title>' + BRAND_HEAD +
+    '<style>body{font-family:system-ui,"Segoe UI",Roboto,sans-serif;margin:2rem;max-width:44rem;background:#141218;color:#E6E0E9}h1,h2{color:#FFC46B}code{background:#2B2930;color:#FFC46B;padding:.1em .3em;border-radius:6px}a{color:#FFC46B}.logo{display:block;width:208px;height:auto;margin-bottom:1.25rem}</style>' +
     '</head><body>' +
+    BRAND_LOGO +
     '<h1>markit bridge</h1>' +
     '<p>Project: <code>' + esc(ctx.projectPath) + '</code></p>' +
     '<p>Project id: <code>' + esc(ctx.projectId) + '</code></p>' +
@@ -519,9 +533,10 @@ function galleryPage(ctx) {
   const data = JSON.stringify(versions.map((v) => ({ id: v.id, label: v.label }))).replace(/</g, '\\u003c');
   return (
     '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
-    '<title>markit gallery</title>' +
-    '<style>@keyframes gUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}body{font-family:system-ui,"Segoe UI",Roboto,sans-serif;margin:0;padding:2rem;background:#141218;color:#E6E0E9;min-height:100vh}h1{color:#FFC46B;margin-top:0}h2{color:#FFC46B;font-size:1.05rem}section{background:#211F26;border:1px solid #39363F;border-radius:14px;padding:16px 20px 20px;margin:18px 0;animation:gUp .35s ease-out both}iframe{width:100%;height:65vh;border:1px solid #39363F;border-radius:10px;background:#fff}a{color:#FFC46B}.ver-btn{margin:0 .35rem .6rem 0;padding:.6rem 1.15rem;cursor:pointer;border-radius:999px;border:1px solid #938F99;background:#2B2930;color:#FFC46B;font:inherit;font-weight:600;transition:background .15s ease-out,color .15s ease-out,transform .12s ease-out}.ver-btn:hover{background:#38343F}.ver-btn:active{transform:scale(.95)}.ver-btn:focus-visible{outline:2px solid #FFC46B;outline-offset:2px}.ver-btn.active{background:#FFC46B;color:#4A2A00;border-color:#FFC46B}.ver-btn .ic{width:16px;height:16px;vertical-align:-3px;margin-right:3px}#fsBtn{margin:0 .35rem .6rem 0;padding:.6rem .8rem;cursor:pointer;border-radius:999px;border:1px solid #938F99;background:#2B2930;color:#FFC46B;transition:background .15s ease-out,transform .12s ease-out}#fsBtn:hover{background:#38343F}#fsBtn:active{transform:scale(.95)}#fsBtn:focus-visible{outline:2px solid #FFC46B;outline-offset:2px}#fsBtn .ic{width:16px;height:16px;vertical-align:-3px}#fsBtn .fs-exit{display:none}#fsBtn.exit .fs-enter{display:none}#fsBtn.exit .fs-exit{display:inline}#previewFrame:fullscreen{width:100%;height:100%;border:none;border-radius:0}#applyBtn{margin:0 .35rem .6rem 0;padding:.6rem .8rem;cursor:pointer;border-radius:999px;border:1px solid #FFC46B;background:#FFC46B;color:#4A2A00;transition:background .15s ease-out,transform .12s ease-out}#applyBtn:hover{background:#FFD08A}#applyBtn:active{transform:scale(.95)}#applyBtn:disabled{opacity:.55;cursor:wait}#applyBtn:focus-visible{outline:2px solid #FFC46B;outline-offset:2px}#applyBtn .ic{width:16px;height:16px;vertical-align:-3px}#applyMsg{color:#A49DB0;font-size:12px;margin-left:6px}@media (prefers-reduced-motion:reduce){section{animation:none}.ver-btn,#fsBtn,#applyBtn{transition:none}}</style>' +
+    '<title>markit gallery</title>' + BRAND_HEAD +
+    '<style>@keyframes gUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}body{font-family:system-ui,"Segoe UI",Roboto,sans-serif;margin:0;padding:2rem;background:#141218;color:#E6E0E9;min-height:100vh}.logo{display:block;width:208px;height:auto;margin-bottom:1rem}h1{color:#FFC46B;margin-top:0}h2{color:#FFC46B;font-size:1.05rem}section{background:#211F26;border:1px solid #39363F;border-radius:14px;padding:16px 20px 20px;margin:18px 0;animation:gUp .35s ease-out both}iframe{width:100%;height:65vh;border:1px solid #39363F;border-radius:10px;background:#fff}a{color:#FFC46B}.ver-btn{margin:0 .35rem .6rem 0;padding:.6rem 1.15rem;cursor:pointer;border-radius:999px;border:1px solid #938F99;background:#2B2930;color:#FFC46B;font:inherit;font-weight:600;transition:background .15s ease-out,color .15s ease-out,transform .12s ease-out}.ver-btn:hover{background:#38343F}.ver-btn:active{transform:scale(.95)}.ver-btn:focus-visible{outline:2px solid #FFC46B;outline-offset:2px}.ver-btn.active{background:#FFC46B;color:#4A2A00;border-color:#FFC46B}.ver-btn .ic{width:16px;height:16px;vertical-align:-3px;margin-right:3px}#fsBtn{margin:0 .35rem .6rem 0;padding:.6rem .8rem;cursor:pointer;border-radius:999px;border:1px solid #938F99;background:#2B2930;color:#FFC46B;transition:background .15s ease-out,transform .12s ease-out}#fsBtn:hover{background:#38343F}#fsBtn:active{transform:scale(.95)}#fsBtn:focus-visible{outline:2px solid #FFC46B;outline-offset:2px}#fsBtn .ic{width:16px;height:16px;vertical-align:-3px}#fsBtn .fs-exit{display:none}#fsBtn.exit .fs-enter{display:none}#fsBtn.exit .fs-exit{display:inline}#previewFrame:fullscreen{width:100%;height:100%;border:none;border-radius:0}#applyBtn{margin:0 .35rem .6rem 0;padding:.6rem .8rem;cursor:pointer;border-radius:999px;border:1px solid #FFC46B;background:#FFC46B;color:#4A2A00;transition:background .15s ease-out,transform .12s ease-out}#applyBtn:hover{background:#FFD08A}#applyBtn:active{transform:scale(.95)}#applyBtn:disabled{opacity:.55;cursor:wait}#applyBtn:focus-visible{outline:2px solid #FFC46B;outline-offset:2px}#applyBtn .ic{width:16px;height:16px;vertical-align:-3px}#applyMsg{color:#A49DB0;font-size:12px;margin-left:6px}@media (prefers-reduced-motion:reduce){section{animation:none}.ver-btn,#fsBtn,#applyBtn{transition:none}}</style>' +
     '</head><body>' +
+    BRAND_LOGO +
     '<h1>Versions gallery</h1>' +
     '<p>Project: <code>' + esc(ctx.projectPath) + '</code> · <a href="/">bridge landing</a></p>' +
     emptyMsg +
@@ -784,6 +799,21 @@ function createBridge(opts) {
         throw httpError(500, 'overlay.js not found next to eq.js');
       }
       sendText(res, 200, js, 'text/javascript; charset=utf-8');
+      return;
+    }
+
+    const brandFile = BRAND_FILES[pathname];
+    if (brandFile) {
+      if (method !== 'GET') throw httpError(405, 'method not allowed');
+      let data;
+      try {
+        data = fs.readFileSync(path.join(__dirname, 'brand', brandFile[0]));
+      } catch {
+        throw httpError(404, 'not found');
+      }
+      setCors(res);
+      res.writeHead(200, { 'Content-Type': brandFile[1] });
+      res.end(data);
       return;
     }
 

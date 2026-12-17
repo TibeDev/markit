@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 832 256" width="832" height="256" role="img" aria-labelledby="title">
+  <title id="title">Markit logo, horizontal, amber</title>
+<g transform="translate(28 32) scale(0.75)">
+  <g fill="#FFC46B">
+    <path d="M32 108V32h76v28H60v48Z"/>
+    <path d="M148 32h76v76h-28V60h-48Z"/>
+    <path d="M32 148v76h76v-28H60v-48Z"/>
+    <path d="M224 148v76h-76v-28h48v-48Z"/>
+    <rect x="96" y="96" width="64" height="64" rx="10"/>
+  </g>
+  </g>
+  <g transform="translate(252 2)" fill="#FFC46B" fill-rule="evenodd">
+    <path d="M0 184V148A36 36 0 0 1 63 124.188A36 36 0 0 1 126 148V184H108V148A18 18 0 0 0 72 148V184H54V148A18 18 0 0 0 18 148V184Z"/>
+    <path d="M210 112H228V184H210V179.177A36 36 0 1 1 210 116.823V112Z M192 130A18 18 0 1 1 192 166A18 18 0 1 1 192 130Z"/>
+    <path d="M256 184V148A36 36 0 0 1 292 112H314V130H292A18 18 0 0 0 274 148V184Z"/>
+    <path d="M342 84H360V135.272L389.636 105.636L402.364 118.364L372.728 148L408.728 184H383.272L360 160.728V184H342Z"/>
+    <path d="M434 112H452V184H434Z"/>
+    <path d="M480 121H484V90H502V121H528V139H502V166H516V184H484V139H480Z"/>
+    <rect x="432" y="68" width="22" height="22" rx="2"/>
+  </g>
+</svg>

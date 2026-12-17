@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/logo-amber.svg">
+    <img src="brand/logo.svg" alt="Markit" width="360">
+  </picture>
+</p>
+
 # Markit
 
 Point at an element on your dev site. Queue the edit or deletion. Let your
@@ -236,6 +243,7 @@ through CLI drain and version publish.
 
 ## Development
 
+- `brand/`: logo SVGs and favicons used in this README and the bridge pages.
 - `eq.js`: bridge server, CLI, task store, versions gallery. Start here.
 - `overlay.js`: the in-page UI (ball, pick popup, queue panel). Served at
   `/inject.js`, re-read from disk on every request.
