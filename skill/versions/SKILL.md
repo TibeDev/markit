@@ -94,7 +94,20 @@ Then open the gallery for the user — this is the point of the flow:
 xdg-open "http://127.0.0.1:7331/gallery?project=<projectId>"
 ```
 
-## 5. Report
+## 5. Ask for opinions
+
+Right after opening the gallery, open the agent's structured question UI
+(OpenCode: the `question` tool; otherwise the equivalent ask-user tool, or
+plain chat) and ask the user's opinion about every version made in this
+batch. Ask one question per version, labelled with its section when
+sections were used (for example `Hero · Bold`), with short reaction
+options such as `Like it`, `Mixed`, `Needs work`, and always
+`Decline to answer`. The user can decline every question; if they do, stop
+asking and finish without treating a declined answer as feedback or an
+apply request. Applying still happens only through the gallery Apply
+button or the queue.
+
+## 6. Report
 
 Print the gallery URL, the labels you published grouped by section (when
 sections were used), and how picking works:

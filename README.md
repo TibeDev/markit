@@ -227,7 +227,7 @@ directory, for example `~/.config/opencode/skills/`.
 | --- | --- | --- |
 | **markit** | `skill/SKILL.md` | Drains the queue. Claims tasks in order, applies each, marks done or failed. |
 | **markit-init** | `skill/init/SKILL.md` | Sets Markit up for a project: runs `eq init`, installs the drain skill, and hands back the snippet to paste. Nothing lands in the project. |
-| **markit-versions** | `skill/versions/SKILL.md` | "Make versions of X": clears old versions, generates standalone HTML variants, publishes the new batch, opens the gallery. You pick. The apply button queues the port into the real project. Element picks inside a preview queue edits. |
+| **markit-versions** | `skill/versions/SKILL.md` | "Make versions of X": clears old versions, generates standalone HTML variants, publishes the new batch, opens the gallery, and asks the user's opinion on each version through the agent's question UI. You pick. The apply button queues the port into the real project. Element picks inside a preview queue edits. |
 
 ## Storage
 

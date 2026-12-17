@@ -89,9 +89,14 @@ When the user asks for versions/iterations of a screen or section:
    sections or things, publish each section's variants with its own
    `--section` name so the gallery groups them; omit `--section` for a
    single piece.
-3. Tell the user the gallery URL from the running bridge, e.g.
+3. Open the gallery and tell the user the URL from the running bridge, e.g.
    `http://127.0.0.1:7331/gallery?project=<projectId>` (the landing page
    at `http://127.0.0.1:7331/` shows the project id and links there).
+   Then open the agent's structured question UI (OpenCode: `question`
+   tool) and ask the user's opinion on every version made in the batch,
+   one question per version, always including a `Decline to answer`
+   option. If the user declines, skip the opinions and finish. See
+   `markit-versions` for the full opinion prompt steps.
    In the gallery the user can preview each version (fullscreen button),
    click elements inside a preview to queue feedback (`edit`) tasks, or
    use the Apply button to queue a whole-version `apply-version` task.
