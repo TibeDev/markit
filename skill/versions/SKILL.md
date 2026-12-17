@@ -30,6 +30,14 @@ Default to 3 versions unless the user specified a count. Each version:
 - short label naming the direction (for example `Calm light`,
   `Bold dark`, `Playful rounded`)
 
+If the user asks for versions of different sections or things (for
+example a hero and a pricing card), keep them separate: give each
+section/thing its own 3 versions and pass `--section "<section name>"`
+when publishing. The gallery gives each section its own container with
+its own version buttons, preview, fullscreen and Apply button instead
+of one flat list. Labels only need to be distinct within a section. Do
+not mix variants of different sections into one group.
+
 Write files outside the project, e.g. `/tmp/opencode/markit-variants/`.
 
 ## 3. Clear old versions and publish the new batch
@@ -44,8 +52,10 @@ node "${MARKIT_HOME:-$HOME/Documents/Tools/markit}/eq.js" versions --clear --pro
 Then publish each new version:
 
 ```sh
-node "${MARKIT_HOME:-$HOME/Documents/Tools/markit}/eq.js" publish --project "${EQ_PROJECT:-$PWD}" --file /tmp/opencode/markit-variants/<file>.html --label "<label>"
+node "${MARKIT_HOME:-$HOME/Documents/Tools/markit}/eq.js" publish --project "${EQ_PROJECT:-$PWD}" --file /tmp/opencode/markit-variants/<file>.html --section "<section>" --label "<label>"
 ```
+
+Omit `--section` when the request is for one piece.
 
 `publish` copies the preview into the state dir and prints the version
 id. Keep the label ↔ id list for your final message. Clearing and
@@ -69,7 +79,8 @@ xdg-open "http://127.0.0.1:7331/gallery?project=<projectId>"
 
 ## 5. Report
 
-Print the gallery URL, the labels you published, and how picking works:
+Print the gallery URL, the labels you published grouped by section (when
+sections were used), and how picking works:
 click a version button to preview, expand button for fullscreen,
 download/apply button queues applying that version to the project, and
 clicking elements inside a preview queues edit tasks for the agent.

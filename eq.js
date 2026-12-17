@@ -439,12 +439,14 @@ function publishVersion(ctx, input) {
   const dir = path.join(versionsDir(ctx), id);
   fs.mkdirSync(dir, { recursive: true });
   fs.copyFileSync(src, path.join(dir, 'preview.html'));
+  const section = input && typeof input.section === 'string' ? input.section.trim() : '';
   const meta = {
     id,
     label,
     createdAt: when.toISOString(),
     sourceFilename: path.basename(src),
     note: input.note ? String(input.note) : null,
+    section: section || null,
   };
   writeJsonAtomic(path.join(dir, 'meta.json'), meta);
   return meta;
@@ -514,57 +516,89 @@ function galleryPage(ctx) {
     '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3M21 8h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3M16 21v-3a2 2 0 0 1 2-2h3"/></svg>';
   const APPLY_ICON =
     '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5M12 15V3"/></svg>';
-  const buttons = versions
-    .map(
-      (v, i) =>
-        '<button type="button" class="ver-btn' +
-        (i === versions.length - 1 ? ' active' : '') +
-        '" aria-pressed="' +
-        (i === versions.length - 1 ? 'true' : 'false') +
-        '" data-id="' +
-        esc(v.id) +
-        '">' +
-        VER_ICON +
-        esc(v.label) +
-        '</button>'
-    )
-    .join(' ');
+  const groups = [];
+  const groupIndex = new Map();
+  versions.forEach((v, i) => {
+    const key = v.section || '';
+    let group = groupIndex.get(key);
+    if (!group) {
+      group = { section: v.section || null, items: [] };
+      groupIndex.set(key, group);
+      groups.push(group);
+    }
+    group.items.push({ v, i });
+  });
+  const hasSections = groups.some((g) => g.section);
+  const buttonFor = (v, active) =>
+    '<button type="button" class="ver-btn' +
+    (active ? ' active' : '') +
+    '" aria-pressed="' +
+    (active ? 'true' : 'false') +
+    '" data-id="' +
+    esc(v.id) +
+    '">' +
+    VER_ICON +
+    esc(v.label) +
+    '</button>';
+  const panels = groups
+    .map((g, gi) => {
+      const heading = g.section || (hasSections ? 'Other' : 'Preview');
+      const btns = g.items
+        .map(({ v }, i) => buttonFor(v, i === g.items.length - 1))
+        .join(' ');
+      return (
+        '<section class="ver-panel" aria-labelledby="ver-group-' + gi + '">' +
+        '<h2 id="ver-group-' + gi + '">' + esc(heading) + '</h2>' +
+        '<div class="ver-buttons">' + btns + '</div>' +
+        '<div class="ver-controls">' +
+        '<button type="button" class="fs-btn" title="Fullscreen preview" aria-label="Fullscreen preview">' +
+        '<span class="fs-enter">' + FS_ICON + '</span><span class="fs-exit">' + FS_EXIT_ICON + '</span></button>' +
+        '<button type="button" class="apply-btn" title="Apply this version to project" aria-label="Apply this version to project">' + APPLY_ICON + '</button>' +
+        '<span class="apply-msg" role="status"></span></div>' +
+        '<iframe class="preview-frame" title="' + esc(heading) + ' preview" allowfullscreen></iframe>' +
+        '</section>'
+      );
+    })
+    .join('');
   const emptyMsg = versions.length ? '' : '<p>No versions published yet. Run <code>eq publish</code> to add one.</p>';
-  const data = JSON.stringify(versions.map((v) => ({ id: v.id, label: v.label }))).replace(/</g, '\\u003c');
+  const data = JSON.stringify(versions.map((v) => ({ id: v.id, label: v.label, section: v.section || null }))).replace(/</g, '\\u003c');
   return (
     '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
     '<title>markit gallery</title>' + BRAND_HEAD +
-    '<style>@keyframes gUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}body{font-family:system-ui,"Segoe UI",Roboto,sans-serif;margin:0;padding:2rem;background:#141218;color:#E6E0E9;min-height:100vh}.logo{display:block;width:208px;height:auto;margin-bottom:1rem}h1{color:#FFC46B;margin-top:0}h2{color:#FFC46B;font-size:1.05rem}section{background:#211F26;border:1px solid #39363F;border-radius:14px;padding:16px 20px 20px;margin:18px 0;animation:gUp .35s ease-out both}iframe{width:100%;height:65vh;border:1px solid #39363F;border-radius:10px;background:#fff}a{color:#FFC46B}.ver-btn{margin:0 .35rem .6rem 0;padding:.6rem 1.15rem;cursor:pointer;border-radius:999px;border:1px solid #938F99;background:#2B2930;color:#FFC46B;font:inherit;font-weight:600;transition:background .15s ease-out,color .15s ease-out,transform .12s ease-out}.ver-btn:hover{background:#38343F}.ver-btn:active{transform:scale(.95)}.ver-btn:focus-visible{outline:2px solid #FFC46B;outline-offset:2px}.ver-btn.active{background:#FFC46B;color:#4A2A00;border-color:#FFC46B}.ver-btn .ic{width:16px;height:16px;vertical-align:-3px;margin-right:3px}#fsBtn{margin:0 .35rem .6rem 0;padding:.6rem .8rem;cursor:pointer;border-radius:999px;border:1px solid #938F99;background:#2B2930;color:#FFC46B;transition:background .15s ease-out,transform .12s ease-out}#fsBtn:hover{background:#38343F}#fsBtn:active{transform:scale(.95)}#fsBtn:focus-visible{outline:2px solid #FFC46B;outline-offset:2px}#fsBtn .ic{width:16px;height:16px;vertical-align:-3px}#fsBtn .fs-exit{display:none}#fsBtn.exit .fs-enter{display:none}#fsBtn.exit .fs-exit{display:inline}#previewFrame:fullscreen{width:100%;height:100%;border:none;border-radius:0}#applyBtn{margin:0 .35rem .6rem 0;padding:.6rem .8rem;cursor:pointer;border-radius:999px;border:1px solid #FFC46B;background:#FFC46B;color:#4A2A00;transition:background .15s ease-out,transform .12s ease-out}#applyBtn:hover{background:#FFD08A}#applyBtn:active{transform:scale(.95)}#applyBtn:disabled{opacity:.55;cursor:wait}#applyBtn:focus-visible{outline:2px solid #FFC46B;outline-offset:2px}#applyBtn .ic{width:16px;height:16px;vertical-align:-3px}#applyMsg{color:#A49DB0;font-size:12px;margin-left:6px}@media (prefers-reduced-motion:reduce){section{animation:none}.ver-btn,#fsBtn,#applyBtn{transition:none}}</style>' +
+    '<style>@keyframes gUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}body{font-family:system-ui,"Segoe UI",Roboto,sans-serif;margin:0;padding:2rem;background:#141218;color:#E6E0E9;min-height:100vh}.logo{display:block;width:208px;height:auto;margin-bottom:1rem}h1{color:#FFC46B;margin-top:0}h2{color:#FFC46B;font-size:1.05rem}.ver-panel{background:#211F26;border:1px solid #39363F;border-radius:14px;padding:16px 20px 20px;margin:18px 0;animation:gUp .35s ease-out both}.preview-frame{width:100%;height:65vh;border:1px solid #39363F;border-radius:10px;background:#fff}a{color:#FFC46B}.ver-buttons{margin:0 0 .35rem}.ver-btn{margin:0 .35rem .6rem 0;padding:.6rem 1.15rem;cursor:pointer;border-radius:999px;border:1px solid #938F99;background:#2B2930;color:#FFC46B;font:inherit;font-weight:600;transition:background .15s ease-out,color .15s ease-out,transform .12s ease-out}.ver-btn:hover{background:#38343F}.ver-btn:active{transform:scale(.95)}.ver-btn:focus-visible{outline:2px solid #FFC46B;outline-offset:2px}.ver-btn.active{background:#FFC46B;color:#4A2A00;border-color:#FFC46B}.ver-btn .ic{width:16px;height:16px;vertical-align:-3px;margin-right:3px}.fs-btn{margin:0 .35rem .6rem 0;padding:.6rem .8rem;cursor:pointer;border-radius:999px;border:1px solid #938F99;background:#2B2930;color:#FFC46B;transition:background .15s ease-out,transform .12s ease-out}.fs-btn:hover{background:#38343F}.fs-btn:active{transform:scale(.95)}.fs-btn:focus-visible{outline:2px solid #FFC46B;outline-offset:2px}.fs-btn .ic{width:16px;height:16px;vertical-align:-3px}.fs-btn .fs-exit{display:none}.fs-btn.exit .fs-enter{display:none}.fs-btn.exit .fs-exit{display:inline}.preview-frame:fullscreen{width:100%;height:100%;border:none;border-radius:0}.apply-btn{margin:0 .35rem .6rem 0;padding:.6rem .8rem;cursor:pointer;border-radius:999px;border:1px solid #FFC46B;background:#FFC46B;color:#4A2A00;transition:background .15s ease-out,transform .12s ease-out}.apply-btn:hover{background:#FFD08A}.apply-btn:active{transform:scale(.95)}.apply-btn:disabled{opacity:.55;cursor:wait}.apply-btn:focus-visible{outline:2px solid #FFC46B;outline-offset:2px}.apply-btn .ic{width:16px;height:16px;vertical-align:-3px}.apply-msg{color:#A49DB0;font-size:12px;margin-left:6px}@media (prefers-reduced-motion:reduce){.ver-panel{animation:none}.ver-btn,.fs-btn,.apply-btn{transition:none}}</style>' +
     '</head><body>' +
     BRAND_LOGO +
     '<h1>Versions gallery</h1>' +
     '<p>Project: <code>' + esc(ctx.projectPath) + '</code> · <a href="/">bridge landing</a></p>' +
     emptyMsg +
-    '<section><h2>Preview</h2>' +
-    '<div><span>' + buttons + '</span><button type="button" id="fsBtn" title="Fullscreen preview" aria-label="Fullscreen preview"><span class="fs-enter">' + FS_ICON + '</span><span class="fs-exit">' + FS_EXIT_ICON + '</span></button><button type="button" id="applyBtn" title="Apply this version to project" aria-label="Apply this version to project">' + APPLY_ICON + '</button><span id="applyMsg" role="status"></span></div>' +
-    '<iframe id="previewFrame" title="Version preview" allowfullscreen></iframe></section>' +
+    panels +
     '<script>var VERSIONS=' + data + ';' +
     'var PID=' + JSON.stringify(ctx.projectId) + ';' +
     'function srcFor(id){return "/versions/"+encodeURIComponent(id)+"/preview?project="+encodeURIComponent(PID);}' +
-    'var frame=document.getElementById("previewFrame");' +
+    'function versionFor(id){for(var i=0;i<VERSIONS.length;i++){if(VERSIONS[i].id===id)return VERSIONS[i];}return null;}' +
+    'var panels=document.querySelectorAll(".ver-panel");' +
+    'for(var p=0;p<panels.length;p++){(function(panel){' +
+    'var frame=panel.querySelector(".preview-frame");' +
+    'var btns=panel.querySelectorAll(".ver-btn");' +
+    'var fsBtn=panel.querySelector(".fs-btn");' +
+    'var applyBtn=panel.querySelector(".apply-btn");' +
+    'var applyMsg=panel.querySelector(".apply-msg");' +
     'var currentId=null;' +
-    'function showOne(id){currentId=id;frame.src=srcFor(id);var b=document.querySelectorAll(".ver-btn");for(var i=0;i<b.length;i++){var on=b[i].getAttribute("data-id")===id;b[i].classList.toggle("active",on);b[i].setAttribute("aria-pressed",on?"true":"false");}}' +
-    'var vbtns=document.querySelectorAll(".ver-btn");for(var i=0;i<vbtns.length;i++)vbtns[i].addEventListener("click",function(){showOne(this.getAttribute("data-id"));});' +
-    'var fsBtn=document.getElementById("fsBtn");' +
-    'fsBtn.addEventListener("click",function(){if(document.fullscreenElement){document.exitFullscreen();return;}if(frame.requestFullscreen){var p=frame.requestFullscreen();if(p&&p.catch)p.catch(function(){if(currentId)window.open(srcFor(currentId),"_blank");});}else if(currentId){window.open(srcFor(currentId),"_blank");}});' +
-    'document.addEventListener("fullscreenchange",function(){var on=!!document.fullscreenElement;fsBtn.classList.toggle("exit",on);fsBtn.title=on?"Exit fullscreen":"Fullscreen preview";fsBtn.setAttribute("aria-label",on?"Exit fullscreen":"Fullscreen preview");});' +
-    'var applyBtn=document.getElementById("applyBtn"),applyMsg=document.getElementById("applyMsg");' +
+    'function showOne(id){currentId=id;frame.src=srcFor(id);for(var i=0;i<btns.length;i++){var on=btns[i].getAttribute("data-id")===id;btns[i].classList.toggle("active",on);btns[i].setAttribute("aria-pressed",on?"true":"false");}}' +
+    'for(var i=0;i<btns.length;i++)btns[i].addEventListener("click",function(){showOne(this.getAttribute("data-id"));});' +
+    'fsBtn.addEventListener("click",function(){if(document.fullscreenElement){document.exitFullscreen();return;}if(frame.requestFullscreen){var pr=frame.requestFullscreen();if(pr&&pr.catch)pr.catch(function(){if(currentId)window.open(srcFor(currentId),"_blank");});}else if(currentId){window.open(srcFor(currentId),"_blank");}});' +
+    'document.addEventListener("fullscreenchange",function(){var on=document.fullscreenElement===frame;fsBtn.classList.toggle("exit",on);fsBtn.title=on?"Exit fullscreen":"Fullscreen preview";fsBtn.setAttribute("aria-label",on?"Exit fullscreen":"Fullscreen preview");});' +
     'applyBtn.addEventListener("click",function(){' +
     'if(!currentId){applyMsg.textContent="Pick a version first.";return;}' +
-    'var label=currentId;for(var i=0;i<VERSIONS.length;i++){if(VERSIONS[i].id===currentId)label=VERSIONS[i].label;}' +
-
+    'var v=versionFor(currentId);var label=v?(v.section?v.section+" · ":"")+v.label:currentId;' +
     'applyBtn.disabled=true;applyMsg.textContent="Queuing apply…";' +
     'fetch("/api/projects/"+encodeURIComponent(PID)+"/queue",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({note:"Apply version \\""+label+"\\" to the project.",kind:"apply-version",versionId:currentId,url:location.href})})' +
     '.then(function(r){return r.json().then(function(d){if(!r.ok)throw new Error(d.error||"queue failed");return d;});})' +
     '.then(function(){applyMsg.textContent="";})' +
     '.catch(function(e){applyMsg.textContent="Could not queue: "+e.message;})' +
     '.then(function(){applyBtn.disabled=false;});});' +
-    'if(VERSIONS.length){showOne(VERSIONS[VERSIONS.length-1].id);}' +
+    'if(btns.length)showOne(btns[btns.length-1].getAttribute("data-id"));' +
+    '})(panels[p]);}' +
     '</script>' +
     '</body></html>'
   );
@@ -847,7 +881,7 @@ function createBridge(opts) {
   return server;
 }
 
-const VALUED_FLAGS = new Set(['project', 'state-dir', 'port', 'file', 'label', 'note', 'reason', 'origin', 'drain-cmd']);
+const VALUED_FLAGS = new Set(['project', 'state-dir', 'port', 'file', 'label', 'note', 'reason', 'origin', 'drain-cmd', 'section']);
 
 function parseArgs(argv) {
   const out = { command: null, positionals: [], opts: {} };
@@ -889,7 +923,7 @@ function printUsage() {
     '  done <taskId> --project <path> [--note "..."]',
     '  fail <taskId> --project <path> --reason "..."',
     '  reset --project <path>',
-    '  publish --project <path> --file <html> --label "..." [--note "..."]',
+    '  publish --project <path> --file <html> --label "..." [--section "..."] [--note "..."]',
     '  versions --project <path> [--clear]',
   ].join('\n'));
 }
@@ -1057,6 +1091,7 @@ function runCli(argv) {
       const meta = publishVersion(ctx, {
         file: opts.file,
         label: opts.label,
+        section: typeof opts.section === 'string' ? opts.section : undefined,
         note: typeof opts.note === 'string' ? opts.note : undefined,
       });
       console.log(meta.id);
@@ -1075,7 +1110,7 @@ function runCli(argv) {
         return 0;
       }
       for (const v of versions) {
-        console.log(v.id + ' ' + v.createdAt + ' ' + v.label);
+        console.log(v.id + ' ' + v.createdAt + ' ' + (v.section ? '[' + v.section + '] ' : '') + v.label);
       }
       return 0;
     }

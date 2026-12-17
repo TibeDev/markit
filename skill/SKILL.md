@@ -62,7 +62,8 @@ is not set and the bridge used a custom state dir, add
   note to the project source.
 - `edit` with a `versionId`: feedback on that published preview.
   Regenerate the preview as a new standalone HTML file (see Versions)
-  and publish it as a new version. Do not edit the stored preview.
+  and publish it as a new version. Keep the original version's section
+  (`--section`) if it had one. Do not edit the stored preview.
 - `apply-version` with an element: port the fingerprinted element
   (structure and styles) from the stored preview into the real project
   source. Verify uniqueness in the project source as usual.
@@ -83,8 +84,11 @@ When the user asks for versions/iterations of a screen or section:
    OUTSIDE the project (for example `/tmp/opencode/<name>.html`). Inline
    CSS/JS or use CDN URLs — relative asset paths break once published.
 2. Publish each variant:
-   `node "${EQ_CLI:-${MARKIT_HOME:-$HOME/Documents/Tools/markit}/eq.js}" publish --project "${EQ_PROJECT:-$PWD}" --file <html> --label "<short label>"`
-   It prints the version id.
+   `node "${EQ_CLI:-${MARKIT_HOME:-$HOME/Documents/Tools/markit}/eq.js}" publish --project "${EQ_PROJECT:-$PWD}" --file <html> --section "<section>" --label "<short label>"`
+   It prints the version id. When the user asks for versions of different
+   sections or things, publish each section's variants with its own
+   `--section` name so the gallery groups them; omit `--section` for a
+   single piece.
 3. Tell the user the gallery URL from the running bridge, e.g.
    `http://127.0.0.1:7331/gallery?project=<projectId>` (the landing page
    at `http://127.0.0.1:7331/` shows the project id and links there).

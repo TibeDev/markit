@@ -175,8 +175,14 @@ The skill enforces three rules:
 ```sh
 $EQ versions --clear --project "$PWD"
 $EQ publish --project "$PWD" --file /tmp/opencode/variant-a.html --label "Variant A"
+$EQ publish --project "$PWD" --file /tmp/opencode/hero-bold.html --section "Hero" --label "Bold"
 $EQ versions --project "$PWD"
 ```
+
+`--section` is optional. Use it when the user asks for versions of
+different sections or things: the gallery gives each section its own
+container with its own version buttons, preview, fullscreen and Apply
+button instead of one flat list. Omit it for a single piece.
 
 `versions --clear` removes previously published versions from the state
 dir. The `markit-versions` skill runs it before each new batch, so the
@@ -190,7 +196,8 @@ Open the gallery at
 `http://127.0.0.1:7331/gallery?project=<projectId>` (also linked from the
 landing page).
 
-- Version buttons swap the preview. The newest version is selected first.
+- Version buttons swap that container's preview. The newest version in
+  each container is selected first. Sections get separate containers.
 - The expand button opens the preview fullscreen.
 - The download button queues applying the picked version to your project.
 
@@ -219,7 +226,7 @@ $XDG_STATE_HOME/markit/            (default ~/.local/state/markit/)
     project.json                    { id, path, origin?, drainCmd? }
     queue.json                      task array, written atomically
     versions/<versionId>/preview.html   published preview, verbatim
-    versions/<versionId>/meta.json      id, label, createdAt, sourceFilename, note
+    versions/<versionId>/meta.json      id, label, section, createdAt, sourceFilename, note
 ```
 
 Override the root with `--state-dir <dir>` or `EQ_STATE_DIR`. Spawned drain

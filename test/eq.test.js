@@ -608,6 +608,51 @@ test('versions: publish copies preview + meta, list order, CLI publish/versions'
   assert.deepEqual(eq.listVersions(ctx).map((v) => v.id), [meta3.id]);
 });
 
+test('versions: sections publish via CLI and group gallery buttons', async () => {
+  const { root, project, stateDir, ctx } = setup();
+  const srcDir = path.join(root, 'src');
+  fs.mkdirSync(srcDir);
+  const files = {};
+  for (const name of ['hero-a', 'hero-b', 'pricing-a']) {
+    files[name] = path.join(srcDir, name + '.html');
+    fs.writeFileSync(files[name], '<html><body>' + name + '</body></html>');
+  }
+  const r1 = runCli([
+    'publish', '--project', project, '--state-dir', stateDir,
+    '--file', files['hero-a'], '--section', 'Hero', '--label', 'Calm',
+  ]);
+  assert.equal(r1.status, 0, r1.stderr);
+  const heroA = r1.stdout.trim();
+  const heroB = eq.publishVersion(ctx, { file: files['hero-b'], label: 'Bold', section: 'Hero' });
+  const pricingA = eq.publishVersion(ctx, { file: files['pricing-a'], label: 'Simple', section: 'Pricing' });
+  const plain = eq.publishVersion(ctx, { file: files['hero-a'], label: 'Plain' });
+  assert.equal(eq.listVersions(ctx)[0].section, 'Hero');
+  assert.equal(plain.section, null);
+  assert.equal(eq.listVersions(ctx).filter((v) => v.section === 'Hero').length, 2);
+
+  const listed = runCli(['versions', '--project', project, '--state-dir', stateDir]);
+  assert.match(listed.stdout, /\[Hero\] Calm/);
+  assert.match(listed.stdout, /\[Pricing\] Simple/);
+
+  await withServer(ctx, async (base) => {
+    const r = await req(base, 'GET', '/gallery?project=' + ctx.projectId);
+    assert.equal(r.status, 200);
+    assert.equal((r.text.match(/class="ver-panel"/g) || []).length, 3, 'one container per section');
+    assert.equal((r.text.match(/class="preview-frame"/g) || []).length, 3, 'one preview per section');
+    assert.ok(r.text.includes('id="ver-group-0">Hero</h2>'), 'Hero heading');
+    assert.ok(r.text.includes('id="ver-group-1">Pricing</h2>'), 'Pricing heading');
+    assert.ok(r.text.includes('id="ver-group-2">Other</h2>'), 'Ungrouped heading');
+    assert.ok(r.text.indexOf('Hero</h2>') < r.text.indexOf(heroA));
+    assert.ok(r.text.indexOf(heroA) < r.text.indexOf(heroB.id));
+    assert.ok(r.text.indexOf('Hero</h2>') < r.text.indexOf('Pricing</h2>'));
+    assert.ok(r.text.indexOf('Pricing</h2>') < r.text.indexOf(pricingA.id));
+    assert.ok(r.text.includes('"section":"Hero"'));
+
+    const api = await req(base, 'GET', '/api/projects/' + ctx.projectId + '/versions');
+    assert.equal(api.json.find((v) => v.id === pricingA.id).section, 'Pricing');
+  });
+});
+
 test('preview route injects overlay unless raw=1; gallery renders; version task persists versionId/kind', async () => {
   const { root, project, ctx } = setup();
   const src = path.join(root, 'preview-src.html');
@@ -637,12 +682,12 @@ test('preview route injects overlay unless raw=1; gallery renders; version task 
     assert.ok(r.text.includes('href="/favicon.svg"'));
     assert.ok(!r.text.includes('compareSelect'));
     assert.ok(!r.text.includes('compareToggle'));
-    assert.ok(r.text.includes('id="fsBtn"'));
+    assert.ok(r.text.includes('class="fs-btn"'));
     assert.ok(r.text.includes('requestFullscreen'));
-    assert.ok(r.text.includes('id="applyBtn"'));
+    assert.ok(r.text.includes('class="apply-btn"'));
     assert.ok(r.text.includes('aria-pressed'));
     assert.ok(r.text.includes('var PID='));
-    assert.ok(r.text.includes('id="previewFrame"'));
+    assert.ok(r.text.includes('class="preview-frame"'));
     assert.ok(r.text.includes('class="ver-btn'));
     assert.ok(!r.text.includes('singleSelect'));
     assert.ok(!r.text.includes('prevBtn'));
