@@ -91,6 +91,34 @@ If a drain was interrupted, run
 `node "${EQ_CLI:-${MARKIT_HOME:-$HOME/Documents/Tools/markit}/eq.js}" reset --project "${EQ_PROJECT:-$PWD}"`
 to return `claimed` tasks to `queued` so they can be drained again.
 
+## Visual/design tasks
+
+Task fingerprints include `visual`: computed style hints captured in the
+browser. `visual.style` describes the selected element, `visual.pseudo`
+covers its `::before`/`::after`, and `visual.descendants` lists up to 30
+visible descendants that have a background, border, radius, outline,
+shadow, filter, or opacity. Use these to understand the rendered design,
+not only the selector.
+
+Treat the note as the visible outcome the user wants. A request to remove
+"borders" may involve a white surface card built from `background`,
+`border-radius`, spacing, or shadow after its CSS border is already 0. A
+request to remove a "gradient" may mean layered `box-shadow`, a blurred
+pseudo-element, `filter`, or `background-image`. For a note aimed at a
+broad container, inspect the styled descendants and target the child
+surfaces that create the visible boxes or effects.
+
+Before marking a visual task done, inspect the rendered page at the task
+URL when reachable (open it in a browser or take a screenshot; for local
+pages `chromium --headless --screenshot=... --window-size=... <url>` works).
+Use `element.rect` to locate the selected region; older tasks may have
+`rect` `0,0`, so fall back to the selector. Compare before and after, and
+verify the user-visible result, not just one CSS property. If the page is
+unreachable, inspect the relevant DOM and CSS in context and state that
+limit. If the request remains ambiguous after inspecting, mark the task
+`fail` with the concrete choice needed instead of guessing or reporting
+that a property was already removed.
+
 ## Design variants
 
 When the user asks for versions, variants, or alternatives of a screen or

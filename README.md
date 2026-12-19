@@ -195,6 +195,13 @@ The skill enforces three rules:
    then `data-*`, then text, then tag and classes. Ambiguous or missing
    matches are marked `failed` with a reason. Never guessed.
 
+Each task also records a compact `visual` snapshot from the browser:
+computed style hints for the selected element and its pseudo-elements,
+plus up to 30 visible descendants that have backgrounds, borders, radii,
+outlines, shadows, filters, or opacity. Style requests like "remove
+borders" or "remove gradients" can be mapped to what is visibly rendered
+instead of only literal CSS property names.
+
 ## Versions
 
 ```sh

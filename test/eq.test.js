@@ -141,6 +141,46 @@ test('CRUD round-trip persists to disk', () => {
   assert.deepEqual(eq.loadQueue(ctx).map((t) => t.id), [a.id]);
 });
 
+test('element visual snapshot is normalized and capped', () => {
+  const { ctx } = setup();
+  const descendants = Array.from({ length: 35 }, (_, i) => ({
+    selector: '.d' + i,
+    tag: 'div',
+    classes: ['d'],
+    style: { background: 'rgb(255, 255, 255)' },
+  }));
+  descendants.splice(1, 0, { selector: '.empty', style: {} });
+  const t = eq.createTask(ctx, {
+    note: 'visual',
+    element: {
+      ...fp('#card'),
+      rect: { x: 11, y: 22, width: 30, height: 40 },
+      visual: {
+        style: {
+          background: 'rgb(255, 255, 255)',
+          border: '1px solid #000',
+          boxShadow: '0 1px 2px #000',
+          ignored: 'x',
+        },
+        pseudo: { '::after': { filter: 'blur(7px)', display: '' } },
+        descendants,
+      },
+    },
+  });
+  assert.equal(t.element.rect.x, 11);
+  assert.equal(t.element.rect.y, 22);
+  assert.deepEqual(t.element.visual.style, {
+    background: 'rgb(255, 255, 255)',
+    border: '1px solid #000',
+    boxShadow: '0 1px 2px #000',
+  });
+  assert.deepEqual(t.element.visual.pseudo, { '::after': { filter: 'blur(7px)' } });
+  assert.equal(t.element.visual.descendants.length, 30);
+  assert.ok(t.element.visual.descendants.every((d) => d.selector !== '.empty'));
+  const plain = eq.createTask(ctx, { note: 'plain', element: fp('#plain') });
+  assert.equal(plain.element.visual, undefined);
+});
+
 test('create validation: missing note/element/selector, bad kind', () => {
   const { ctx } = setup();
   assert.throws(() => eq.createTask(ctx, { element: fp() }), /note required/);
