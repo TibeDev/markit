@@ -168,7 +168,7 @@ that knows the project token could trigger it.
 
 ## Agent commands
 
-Tell your agent to drain the queue. The skill in `skill/SKILL.md` spells out
+Tell your agent to drain the queue. The skill in `skill/drain/SKILL.md` spells out
 the procedure. Copy or link it into your agent's skills folder.
 
 ```sh
@@ -251,8 +251,8 @@ directory, for example `~/.config/opencode/skills/`.
 
 | Skill | File | What it does |
 | --- | --- | --- |
-| **markit** | `skill/SKILL.md` | Drains the queue. Claims tasks in order, applies each, marks done or failed. |
-| **markit-init** | `skill/init/SKILL.md` | Sets Markit up for a project: runs `eq init`, installs the drain skill, and hands back the snippet to paste. Nothing lands in the project. |
+| **markit-drain** | `skill/drain/SKILL.md` | Drains the queue. Claims tasks in order, applies each, marks done or failed. |
+| **markit-start** | `skill/start/SKILL.md` | Sets Markit up for a project: runs `eq init`, starts or reuses the bridge and local site server, adds the one-line injection script to the served HTML, and opens the real page with the editing overlay. |
 | **markit-versions** | `skill/versions/SKILL.md` | "Make versions of X": clears old versions, generates standalone HTML variants, publishes the new batch, opens the gallery, and asks the user's opinion on each version through the agent's question UI. You pick. The apply button queues the port into the real project. Element picks inside a preview queue edits. |
 
 ## Storage
@@ -294,7 +294,7 @@ through CLI drain and version publish.
   `/inject.js`, re-read from disk on every request.
 - `web/`: shared theme, page CSS, HTML templates, `layout.js` renderer,
   and `gallery.js` client script.
-- `skill/`: agent skills for drain, project setup, and versions.
+- `skill/`: agent skills for draining, starting, and versions.
 - `test/eq.test.js`: `node --test`, built-ins only.
 - `LICENSE`: MIT.
 
