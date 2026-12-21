@@ -26,7 +26,7 @@ The script:
 4. Starts `eq.js serve --proxy` on bridge `127.0.0.1:7331` and proxy
    `127.0.0.1:7340`.
 5. Configures auto-drain with `opencode run --auto` reading
-   `skill/SKILL.md`. Override with `EQ_DRAIN_CMD='...'` if needed.
+   `skill/drain/SKILL.md`. Override with `EQ_DRAIN_CMD='...'` if needed.
 
 Open the **proxy** URL: <http://127.0.0.1:7340/>. Stop with Ctrl-C.
 

@@ -68,6 +68,94 @@
     };
   }
 
+  function clipStyle(v, max) {
+    return typeof v === 'string' ? v.slice(0, max || 400) : '';
+  }
+
+  function visualStyleFrom(cs) {
+    if (!cs) return {};
+    var style = {};
+    function put(key, val, fallback) {
+      if (val && val !== fallback) style[key] = clipStyle(val, 400);
+    }
+    var hasBorder = false;
+    var sides = ['Top', 'Right', 'Bottom', 'Left'];
+    var border = [];
+    for (var i = 0; i < sides.length; i++) {
+      var width = cs['border' + sides[i] + 'Width'];
+      var line = width + ' ' + cs['border' + sides[i] + 'Style'] + ' ' + cs['border' + sides[i] + 'Color'];
+      border.push(line);
+      if (parseFloat(width) > 0) hasBorder = true;
+    }
+    var bgImage = cs.backgroundImage && cs.backgroundImage !== 'none' ? ' ' + cs.backgroundImage : '';
+    put('display', cs.display, 'block');
+    put('background', cs.backgroundColor + bgImage, 'rgba(0, 0, 0, 0)');
+    if (hasBorder) style.border = clipStyle(border.join('; '), 500);
+    put('outline', cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) > 0 ? cs.outlineWidth + ' ' + cs.outlineStyle + ' ' + cs.outlineColor : '', '');
+    put('borderRadius', cs.borderRadius, '0px');
+    put('boxShadow', cs.boxShadow, 'none');
+    put('filter', cs.filter, 'none');
+    put('backdropFilter', cs.backdropFilter, 'none');
+    put('opacity', cs.opacity, '1');
+    put('overflow', cs.overflow, 'visible');
+    return style;
+  }
+
+  function visualPseudo(el) {
+    var win = el.ownerDocument && el.ownerDocument.defaultView;
+    if (!win) return null;
+    var out = {};
+    ['::before', '::after'].forEach(function (name) {
+      var cs = win.getComputedStyle(el, name);
+      if (!cs || !cs.content || cs.content === 'none' || cs.content === 'normal') return;
+      var style = visualStyleFrom(cs);
+      if (Object.keys(style).length) out[name] = style;
+    });
+    return Object.keys(out).length ? out : null;
+  }
+
+  function hasVisibleStyle(style) {
+    return !!(
+      style.background ||
+      style.border ||
+      style.outline ||
+      style.borderRadius ||
+      style.boxShadow ||
+      style.filter ||
+      style.backdropFilter ||
+      (style.opacity && style.opacity !== '1')
+    );
+  }
+
+  function visualContext(el) {
+    var win = el.ownerDocument && el.ownerDocument.defaultView;
+    if (!win) return null;
+    var visual = { style: visualStyleFrom(win.getComputedStyle(el)) };
+    var pseudo = visualPseudo(el);
+    if (pseudo) visual.pseudo = pseudo;
+    var descendants = [];
+    var nodes = el.querySelectorAll ? el.querySelectorAll('*') : [];
+    for (var i = 0; i < nodes.length && i < 800 && descendants.length < 30; i++) {
+      var node = nodes[i];
+      if (node.id === HOST_ID || (node.closest && node.closest('#' + HOST_ID))) continue;
+      if (node.getClientRects && node.getClientRects().length === 0) continue;
+      var style = visualStyleFrom(win.getComputedStyle(node));
+      if (!hasVisibleStyle(style)) continue;
+      var item = {
+        selector: selectorFor(node),
+        tag: /svg/i.test(node.namespaceURI || '') ? node.tagName : node.tagName.toLowerCase(),
+        id: node.id || '',
+        classes: node.classList ? Array.prototype.slice.call(node.classList) : [],
+        style: style,
+      };
+      var childPseudo = visualPseudo(node);
+      if (childPseudo) item.pseudo = childPseudo;
+      descendants.push(item);
+    }
+    if (descendants.length) visual.descendants = descendants;
+    return visual;
+  }
+
   function pointerPoint(e) {
     var frame = frameForGallery();
     if (frame && e && e.target && isInGalleryFrame(e.target)) {
@@ -242,7 +330,7 @@
     return { tag: tag, classes: sorted, count: matches.length };
   }
 
-  function fingerprint(el, withLayout) {
+  function fingerprint(el, withContext) {
     var rect = elementRect(el);
     var attrs = {};
     var wanted = ['role', 'title', 'name', 'type', 'href', 'src', 'alt'];
@@ -273,16 +361,17 @@
       text: ownText,
       attrs: attrs,
       rect: {
-        x: Math.round(rect.x),
-        y: Math.round(rect.y),
+        x: Math.round(rect.left),
+        y: Math.round(rect.top),
         width: Math.round(rect.width),
         height: Math.round(rect.height),
       },
       path: [fullPath(el)],
     };
-    if (withLayout) {
+    if (withContext) {
       var layout = layoutSnapshot(el);
       if (layout) fp.layout = layout;
+      fp.visual = visualContext(el);
     }
     return fp;
   }

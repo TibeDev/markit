@@ -1,6 +1,6 @@
 ---
-name: markit
-description: Drain the markit task queue for this project (user-picked DOM edits and published version previews) one task at a time, in FIFO order. Use when the user says to drain/process the queue, apply queued element edits, or work through click-to-edit tasks.
+name: markit-drain
+description: Drain the Markit task queue for this project (user-picked DOM edits and published version previews) one task at a time, in FIFO order. Use when the user says to drain/process the queue, apply queued element edits, or work through click-to-edit tasks, or when Markit's automatic drain launches a prompt.
 ---
 
 # Markit — drain procedure
@@ -117,9 +117,11 @@ to `text` and `duplicate` tasks on a version preview.
 - `edit` with no `versionId`: a normal edit on the real site. Apply the
   note to the project source.
 - `edit` with a `versionId`: feedback on that published preview.
-  Regenerate the preview as a new standalone HTML file (see Versions)
-  and publish it as a new version. Keep the original version's section
-  (`--section`) if it had one. Do not edit the stored preview.
+  Regenerate the preview as a new standalone HTML file (use
+  `markit-versions` for publishing rules) and publish it as a new version.
+  Keep the original version's section (`--section`) if it had one. Do not
+  edit the stored preview. The same rule applies to `text` and `duplicate`
+  tasks on a version preview.
 - `apply-version` with an element: port the fingerprinted element
   (structure and styles) from the stored preview into the real project
   source. Verify uniqueness in the project source as usual.
@@ -132,30 +134,36 @@ If a drain was interrupted, run
 `node "${EQ_CLI:-${MARKIT_HOME:-$HOME/Documents/Tools/markit}/eq.js}" reset --project "${EQ_PROJECT:-$PWD}"`
 to return `claimed` tasks to `queued` so they can be drained again.
 
-## Versions (design variants)
+## Visual/design tasks
 
-When the user asks for versions/iterations of a screen or section:
+Task fingerprints include `visual`: computed style hints captured in the
+browser. `visual.style` describes the selected element, `visual.pseudo`
+covers its `::before`/`::after`, and `visual.descendants` lists up to 30
+visible descendants that have a background, border, radius, outline,
+shadow, filter, or opacity. Use these to understand the rendered design,
+not only the selector.
 
-1. Write each variant as one self-contained HTML file under a temp path
-   OUTSIDE the project (for example `/tmp/opencode/<name>.html`). Inline
-   CSS/JS or use CDN URLs — relative asset paths break once published.
-2. Publish each variant:
-   `node "${EQ_CLI:-${MARKIT_HOME:-$HOME/Documents/Tools/markit}/eq.js}" publish --project "${EQ_PROJECT:-$PWD}" --file <html> --section "<section>" --label "<short label>"`
-   It prints the version id. When the user asks for versions of different
-   sections or things, publish each section's variants with its own
-   `--section` name so the gallery groups them; omit `--section` for a
-   single piece.
-3. Open the gallery and tell the user the URL from the running bridge, e.g.
-   `http://127.0.0.1:7331/gallery?project=<projectId>&token=<token>`.
-   Resolve the current project's tokenized gallery URL and snippet with
-   `node "${EQ_CLI:-${MARKIT_HOME:-$HOME/Documents/Tools/markit}/eq.js}" url --project "${EQ_PROJECT:-$PWD}"`
-   (the root page at `http://127.0.0.1:7331/` lists initialized projects
-   with tokenized gallery links).
-   Then open the agent's structured question UI (OpenCode: `question`
-   tool) and ask the user's opinion on every version made in the batch,
-   one question per version, always including a `Decline to answer`
-   option. If the user declines, skip the opinions and finish. See
-   `markit-versions` for the full opinion prompt steps.
-   In the gallery the user can preview each version (fullscreen button),
-   click elements inside a preview to queue feedback (`edit`) tasks, or
-   use the Apply button to queue a whole-version `apply-version` task.
+Treat the note as the visible outcome the user wants. A request to remove
+"borders" may involve a white surface card built from `background`,
+`border-radius`, spacing, or shadow after its CSS border is already 0. A
+request to remove a "gradient" may mean layered `box-shadow`, a blurred
+pseudo-element, `filter`, or `background-image`. For a note aimed at a
+broad container, inspect the styled descendants and target the child
+surfaces that create the visible boxes or effects.
+
+Before marking a visual task done, inspect the rendered page at the task
+URL when reachable (open it in a browser or take a screenshot; for local
+pages `chromium --headless --screenshot=... --window-size=... <url>` works).
+Use `element.rect` to locate the selected region; older tasks may have
+`rect` `0,0`, so fall back to the selector. Compare before and after, and
+verify the user-visible result, not just one CSS property. If the page is
+unreachable, inspect the relevant DOM and CSS in context and state that
+limit. If the request remains ambiguous after inspecting, mark the task
+`fail` with the concrete choice needed instead of guessing or reporting
+that a property was already removed.
+
+## Design variants
+
+When the user asks for versions, variants, or alternatives of a screen or
+section, load the `markit-versions` skill instead. Tasks that carry a
+`versionId` or `apply-version` still follow the version rules above.

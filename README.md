@@ -168,7 +168,7 @@ The drain command resolves in this order:
    `opencode` is on your `PATH`.
 
 If none is available, tasks stay queued and the user can ask an agent to
-drain Markit with the `markit` skill. Set `EQ_AUTO_DRAIN=0` to disable
+drain Markit with the `markit-drain` skill. Set `EQ_AUTO_DRAIN=0` to disable
 automatic draining entirely (manual `eq drain` still works).
 
 Set or override the command:
@@ -195,7 +195,7 @@ that knows the project token could trigger it.
 
 ## Agent commands
 
-Tell your agent to drain the queue. The skill in `skill/SKILL.md` spells out
+Tell your agent to drain the queue. The skill in `skill/drain/SKILL.md` spells out
 the procedure. Copy or link it into your agent's skills folder.
 
 ```sh
@@ -225,6 +225,13 @@ The skill enforces three rules:
 3. Re-verify every element against current source: exact selector or id,
    then `data-*`, then text, then tag and classes. Ambiguous or missing
    matches are marked `failed` with a reason. Never guessed.
+
+Each task also records a compact `visual` snapshot from the browser:
+computed style hints for the selected element and its pseudo-elements,
+plus up to 30 visible descendants that have backgrounds, borders, radii,
+outlines, shadows, filters, or opacity. Style requests like "remove
+borders" or "remove gradients" can be mapped to what is visibly rendered
+instead of only literal CSS property names.
 
 ## Versions
 
@@ -288,8 +295,8 @@ directory, for example `~/.config/opencode/skills/`.
 
 | Skill | File | What it does |
 | --- | --- | --- |
-| **markit** | `skill/SKILL.md` | Drains the queue. Claims tasks in order, applies each with layout-safe delete rules, marks done or failed. |
-| **markit-init** | `skill/init/SKILL.md` | Sets Markit up for a project: runs `eq init`, starts the bridge with the local dev proxy, and hands back the proxy URL. Nothing lands in the project. |
+| **markit-drain** | `skill/drain/SKILL.md` | Drains the queue. Claims tasks in order, applies each with layout-safe delete rules, marks done or failed. |
+| **markit-start** | `skill/start/SKILL.md` | Sets Markit up for a project: runs `eq init`, starts the bridge with the local dev proxy, and hands back the proxy URL. Nothing lands in the project. |
 | **markit-versions** | `skill/versions/SKILL.md` | "Make versions of X": clears old versions, generates standalone HTML variants, publishes the new batch, opens the gallery, and asks the user's opinion on each version through the agent's question UI. You pick. The apply button queues the port into the real project. Element picks inside a preview queue edits. |
 
 ## Storage
@@ -335,7 +342,7 @@ through CLI drain and version publish.
   `/inject.js`, re-read from disk on every request.
 - `web/`: shared theme, page CSS, HTML templates, `layout.js` renderer,
   and `gallery.js` client script.
-- `skill/`: agent skills for drain, project setup, and versions.
+- `skill/`: agent skills for draining, starting, and versions.
 - `test/eq.test.js`: `node --test`, built-ins only.
 - `LICENSE`: MIT.
 

@@ -272,6 +272,68 @@ function normalizeMatch(raw) {
   return { tag, classes, count };
 }
 
+const VISUAL_STYLE_KEYS = [
+  'display',
+  'background',
+  'border',
+  'outline',
+  'borderRadius',
+  'boxShadow',
+  'filter',
+  'backdropFilter',
+  'opacity',
+  'overflow',
+];
+
+function normalizeVisualStyle(value) {
+  const out = {};
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return out;
+  for (const key of VISUAL_STYLE_KEYS) {
+    if (typeof value[key] === 'string' && value[key]) out[key] = value[key].slice(0, 600);
+  }
+  return out;
+}
+
+function normalizeVisualPseudo(value) {
+  const out = {};
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return out;
+  for (const key of ['::before', '::after']) {
+    const style = normalizeVisualStyle(value[key]);
+    if (Object.keys(style).length) out[key] = style;
+  }
+  return out;
+}
+
+function normalizeVisual(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const visual = { style: normalizeVisualStyle(value.style) };
+  const pseudo = normalizeVisualPseudo(value.pseudo);
+  if (Object.keys(pseudo).length) visual.pseudo = pseudo;
+  if (Array.isArray(value.descendants)) {
+    const descendants = [];
+    for (const item of value.descendants) {
+      if (descendants.length >= 30) break;
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const style = normalizeVisualStyle(item.style);
+      const childPseudo = normalizeVisualPseudo(item.pseudo);
+      if (!Object.keys(style).length && !Object.keys(childPseudo).length) continue;
+      const entry = {
+        selector: typeof item.selector === 'string' ? item.selector.slice(0, 2000) : '',
+        tag: typeof item.tag === 'string' ? item.tag.slice(0, 100) : '',
+        id: typeof item.id === 'string' ? item.id.slice(0, 200) : '',
+        classes: Array.isArray(item.classes)
+          ? item.classes.filter((c) => typeof c === 'string').map((c) => c.slice(0, 200)).slice(0, 50)
+          : [],
+        style,
+      };
+      if (Object.keys(childPseudo).length) entry.pseudo = childPseudo;
+      descendants.push(entry);
+    }
+    if (descendants.length) visual.descendants = descendants;
+  }
+  return visual;
+}
+
 function normalizeElement(el) {
   const attrs = {};
   if (el.attrs && typeof el.attrs === 'object' && !Array.isArray(el.attrs)) {
@@ -283,7 +345,7 @@ function normalizeElement(el) {
   }
   const r = el.rect && typeof el.rect === 'object' ? el.rect : {};
   const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
-  const element = {
+  const normalized = {
     selector: typeof el.selector === 'string' ? el.selector.slice(0, 2000) : '',
     tag: typeof el.tag === 'string' ? el.tag.slice(0, 100) : '',
     id: typeof el.id === 'string' ? el.id.slice(0, 200) : '',
@@ -296,8 +358,10 @@ function normalizeElement(el) {
     path: Array.isArray(el.path) ? el.path.filter((p) => typeof p === 'string') : [],
   };
   const layout = normalizeLayout(el.layout);
-  if (layout) element.layout = layout;
-  return element;
+  if (layout) normalized.layout = layout;
+  const visual = normalizeVisual(el.visual);
+  if (visual) normalized.visual = visual;
+  return normalized;
 }
 
 function newTaskId(tasks) {

@@ -23,7 +23,7 @@ if [ -n "${EQ_DRAIN_CMD+x}" ]; then
     INIT_ARGS+=(--drain-cmd "$EQ_DRAIN_CMD")
   fi
 elif command -v opencode >/dev/null 2>&1; then
-  INIT_ARGS+=(--drain-cmd "opencode run --auto \"Read and follow the Markit drain skill at $ROOT/skill/SKILL.md, then drain the Markit queue for this project.\"")
+  INIT_ARGS+=(--drain-cmd "opencode run --auto \"Read and follow the Markit drain skill at $ROOT/skill/drain/SKILL.md, then drain the Markit queue for this project.\"")
 fi
 node "$ROOT/eq.js" "${INIT_ARGS[@]}"
 

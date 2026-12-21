@@ -12,10 +12,8 @@ the project), then open the gallery so the user can compare and pick.
 
 Use `MARKIT_HOME` if set, else `~/Documents/Tools/markit`. Verify
 `eq.js` exists there; if not, ask the user where Markit lives. Project
-is `${EQ_PROJECT:-$PWD}`. If this project was never initialized, run the
-`markit-init` skill first (or
-`node "${MARKIT_HOME:-$HOME/Documents/Tools/markit}/eq.js" init --project "${EQ_PROJECT:-$PWD}"`
-now) and note the project id from its output:
+is `${EQ_PROJECT:-$PWD}`. If this project was never initialized, use the
+`markit-start` skill first and note the project id from its output:
 `markit initialized for <path> (<id>)`.
 
 ## 2. Classify style versus layout intent
@@ -156,8 +154,8 @@ sections were used), and how picking works:
 open the floating panel from the ball in the bottom right corner, click a
 version button to preview, use the size buttons to switch between `Full`
 and the prepared viewport sizes, the Apply button queues applying that
-version to the project, and clicking elements inside a preview queues edit
-tasks for the agent.
+version to the project, and
+clicking elements inside a preview queues edit tasks for the agent.
 Queued tasks drain automatically when a drain command is configured (the
-manual fallback is the `markit` skill) — say so plainly if the user expects
-an instant change to the real project.
+manual fallback is the `markit-drain` skill) — say so plainly if the user
+expects an instant change to the real project.
