@@ -206,7 +206,7 @@
     var v = versionFor(currentId);
     var label = v ? (v.section ? v.section + ' · ' : '') + v.label : currentId;
     applyBtn.disabled = true;
-    applyMsg.textContent = 'Queuing apply…';
+    applyMsg.textContent = 'Applying…';
     fetch('/api/projects/' + encodeURIComponent(PID) + '/queue', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-EQ-Token': TOKEN },
@@ -266,6 +266,24 @@
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden) checkVersions();
   });
+
+  var galleryEvents = null;
+  function connectGalleryEvents() {
+    if (typeof EventSource !== 'function' || !PID || !TOKEN) return;
+    galleryEvents = new EventSource(
+      '/api/projects/' + encodeURIComponent(PID) + '/gallery-events?token=' + encodeURIComponent(TOKEN)
+    );
+  }
+  window.addEventListener('pagehide', function () {
+    if (galleryEvents) {
+      galleryEvents.close();
+      galleryEvents = null;
+    }
+  });
+  window.addEventListener('pageshow', function () {
+    if (!galleryEvents) connectGalleryEvents();
+  });
+  connectGalleryEvents();
 
   var activeBtn = document.querySelector('.ver-btn.active');
   if (activeBtn) showOne(activeBtn.getAttribute('data-id'));

@@ -182,6 +182,96 @@ function withQueueLock(ctx, fn) {
   }
 }
 
+const SELF_LAYOUT_FIELDS = [
+  'display',
+  'position',
+  'float',
+  'margin',
+  'flex',
+  'flexGrow',
+  'flexShrink',
+  'flexBasis',
+  'gridRow',
+  'gridColumn',
+  'gridArea',
+  'alignSelf',
+  'justifySelf',
+  'order',
+  'width',
+  'height',
+];
+const PARENT_LAYOUT_FIELDS = [
+  'selector',
+  'tag',
+  'display',
+  'flexDirection',
+  'flexWrap',
+  'gridTemplateColumns',
+  'gridTemplateRows',
+  'gap',
+  'alignItems',
+  'justifyContent',
+  'position',
+];
+
+function normalizeLayout(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const out = {};
+  if (raw.self && typeof raw.self === 'object' && !Array.isArray(raw.self)) {
+    const self = {};
+    for (const key of SELF_LAYOUT_FIELDS) {
+      if (typeof raw.self[key] === 'string') self[key] = raw.self[key].slice(0, 300);
+    }
+    if (Object.keys(self).length) out.self = self;
+  }
+  if (raw.parent === null) {
+    out.parent = null;
+  } else if (raw.parent && typeof raw.parent === 'object' && !Array.isArray(raw.parent)) {
+    const parent = {};
+    for (const key of PARENT_LAYOUT_FIELDS) {
+      if (typeof raw.parent[key] === 'string') parent[key] = raw.parent[key].slice(0, 500);
+    }
+    if (Array.isArray(raw.parent.classes)) {
+      parent.classes = raw.parent.classes
+        .filter((c) => typeof c === 'string')
+        .map((c) => c.slice(0, 200))
+        .slice(0, 50);
+    }
+    if (
+      typeof raw.parent.childCount === 'number' &&
+      Number.isInteger(raw.parent.childCount) &&
+      raw.parent.childCount >= 0
+    ) {
+      parent.childCount = raw.parent.childCount;
+    }
+    if (Object.keys(parent).length) out.parent = parent;
+  }
+  if (raw.siblings && typeof raw.siblings === 'object' && !Array.isArray(raw.siblings)) {
+    const siblings = {};
+    if (
+      typeof raw.siblings.count === 'number' &&
+      Number.isInteger(raw.siblings.count) &&
+      raw.siblings.count >= 0
+    ) {
+      siblings.count = raw.siblings.count;
+    }
+    if (typeof raw.siblings.onlyChild === 'boolean') siblings.onlyChild = raw.siblings.onlyChild;
+    if (Object.keys(siblings).length) out.siblings = siblings;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+function normalizeMatch(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const tag = typeof raw.tag === 'string' ? raw.tag.slice(0, 100) : '';
+  const classes = Array.isArray(raw.classes)
+    ? raw.classes.filter((c) => typeof c === 'string').map((c) => c.slice(0, 200)).slice(0, 50)
+    : [];
+  const count =
+    typeof raw.count === 'number' && Number.isFinite(raw.count) && raw.count >= 0 ? Math.floor(raw.count) : 0;
+  return { tag, classes, count };
+}
+
 function normalizeElement(el) {
   const attrs = {};
   if (el.attrs && typeof el.attrs === 'object' && !Array.isArray(el.attrs)) {
@@ -193,7 +283,7 @@ function normalizeElement(el) {
   }
   const r = el.rect && typeof el.rect === 'object' ? el.rect : {};
   const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
-  return {
+  const element = {
     selector: typeof el.selector === 'string' ? el.selector.slice(0, 2000) : '',
     tag: typeof el.tag === 'string' ? el.tag.slice(0, 100) : '',
     id: typeof el.id === 'string' ? el.id.slice(0, 200) : '',
@@ -205,6 +295,9 @@ function normalizeElement(el) {
     rect: { x: num(r.x), y: num(r.y), width: num(r.width), height: num(r.height) },
     path: Array.isArray(el.path) ? el.path.filter((p) => typeof p === 'string') : [],
   };
+  const layout = normalizeLayout(el.layout);
+  if (layout) element.layout = layout;
+  return element;
 }
 
 function newTaskId(tasks) {
@@ -227,8 +320,14 @@ function createTask(ctx, input) {
     throw httpError(400, 'kind must be edit or apply-version');
   }
   const action = input.action === undefined || input.action === null ? 'edit' : input.action;
-  if (action !== 'edit' && action !== 'delete' && action !== 'text' && action !== 'duplicate') {
-    throw httpError(400, 'action must be edit, delete, text, or duplicate');
+  if (
+    action !== 'edit' &&
+    action !== 'delete' &&
+    action !== 'delete-all' &&
+    action !== 'text' &&
+    action !== 'duplicate'
+  ) {
+    throw httpError(400, 'action must be edit, delete, delete-all, text, or duplicate');
   }
   let value = null;
   if (action === 'text') {
@@ -236,6 +335,19 @@ function createTask(ctx, input) {
     if (input.value.length > 5000) throw httpError(400, 'value must be at most 5000 characters');
     value = input.value;
   }
+  if (action === 'delete-all') {
+    const rawMatch = input.match;
+    if (!rawMatch || typeof rawMatch !== 'object' || Array.isArray(rawMatch)) {
+      throw httpError(400, 'match required for delete-all action');
+    }
+    if (typeof rawMatch.tag !== 'string' || !rawMatch.tag.trim()) {
+      throw httpError(400, 'match.tag required for delete-all action');
+    }
+    if (!Array.isArray(rawMatch.classes)) {
+      throw httpError(400, 'match.classes must be an array for delete-all action');
+    }
+  }
+  const match = normalizeMatch(input.match);
   const versionId = input.versionId ? String(input.versionId) : null;
   if (kind === 'apply-version' && !versionId) {
     throw httpError(400, 'versionId required for apply-version');
@@ -272,7 +384,8 @@ function createTask(ctx, input) {
         t.note === note &&
         (t.value ?? null) === value &&
         (t.versionId || null) === versionId &&
-        ((t.element && t.element.selector) || '') === selector
+        ((t.element && t.element.selector) || '') === selector &&
+        (action !== 'delete-all' || JSON.stringify(t.match || null) === JSON.stringify(match))
     );
     if (dup) return dup;
     const now = new Date().toISOString();
@@ -292,6 +405,7 @@ function createTask(ctx, input) {
       updatedAt: now,
       agentNote: '',
     };
+    if (match) task.match = match;
     tasks.push(task);
     saveQueue(ctx, tasks);
     return task;
@@ -643,8 +757,109 @@ function createBridge(opts) {
   const entries = new Map();
   const missed = new Set();
   const drainRunning = new Set();
+  const drainChildren = new Map();
+  const galleryStreams = new Map();
+  const autoDrainOverride = opts.autoDrain === undefined ? undefined : opts.autoDrain === true;
+  const autoDrainEnabled = () =>
+    autoDrainOverride === undefined ? process.env.EQ_AUTO_DRAIN !== '0' : autoDrainOverride;
+  const galleryHeartbeatMs =
+    typeof opts.galleryHeartbeatMs === 'number' && Number.isFinite(opts.galleryHeartbeatMs) && opts.galleryHeartbeatMs > 0
+      ? opts.galleryHeartbeatMs
+      : 15000;
   let singleEntry = null;
   let stateRoot = '';
+  let closing = false;
+
+  function scheduleAutoDrain(entry) {
+    if (!autoDrainEnabled() || closing) return;
+    const ctx = entry.ctx;
+    if (!entry.drainCmd) return;
+    const pid = ctx.projectId;
+    if (drainRunning.has(pid)) return;
+    let queued = 0;
+    try {
+      queued = loadQueue(ctx).filter((t) => t.status === 'queued').length;
+    } catch (err) {
+      console.error('markit auto-drain queue read failed: ' + err.message);
+      return;
+    }
+    if (!queued) return;
+    try {
+      startDrain(entry);
+    } catch (err) {
+      console.error('markit auto-drain failed to start: ' + err.message);
+    }
+  }
+
+  function onDrainExit(entry) {
+    if (!autoDrainEnabled() || closing) return;
+    let queued = 0;
+    try {
+      queued = loadQueue(entry.ctx).filter((t) => t.status === 'queued').length;
+    } catch (err) {
+      console.error('markit auto-drain queue read failed: ' + err.message);
+      return;
+    }
+    if (queued) scheduleAutoDrain(entry);
+  }
+
+  function startDrain(entry) {
+    const ctx = entry.ctx;
+    if (!entry.drainCmd) {
+      return {
+        status: 409,
+        body: {
+          error: 'No drain command configured (install opencode or set EQ_DRAIN_CMD)',
+          prompt: 'Drain the markit queue for this project',
+        },
+      };
+    }
+    if (drainRunning.has(ctx.projectId)) {
+      return { status: 409, body: { error: 'Drain already running' } };
+    }
+    drainRunning.add(ctx.projectId);
+    let child;
+    try {
+      child = spawn(entry.drainCmd, {
+        shell: true,
+        cwd: ctx.projectPath,
+        env: {
+          ...process.env,
+          EQ_CLI: path.join(__dirname, 'eq.js'),
+          EQ_PROJECT: ctx.projectPath,
+          EQ_PROJECT_ID: ctx.projectId,
+          EQ_STATE_DIR: ctx.stateDir,
+        },
+      });
+    } catch (err) {
+      drainRunning.delete(ctx.projectId);
+      throw httpError(500, 'could not start drain: ' + err.message);
+    }
+    drainChildren.set(ctx.projectId, child);
+    const cleanupChild = () => {
+      drainRunning.delete(ctx.projectId);
+      if (drainChildren.get(ctx.projectId) === child) drainChildren.delete(ctx.projectId);
+    };
+    if (child.stdout) {
+      child.stdout.pipe(process.stdout);
+      child.stdout.on('error', function () {});
+    }
+    if (child.stderr) {
+      child.stderr.pipe(process.stderr);
+      child.stderr.on('error', function () {});
+    }
+    child.on('error', (err) => {
+      console.error('markit drain failed to start: ' + err.message);
+      cleanupChild();
+    });
+    child.on('close', (code) => {
+      console.log('markit drain exited with code ' + code);
+      cleanupChild();
+      onDrainExit(entry);
+    });
+    const queued = loadQueue(ctx).filter((t) => t.status === 'queued').length;
+    return { status: 202, body: { started: true, queued } };
+  }
 
   function addEntry(ctx, overrides) {
     const entry = makeEntry(ctx, overrides);
@@ -756,7 +971,9 @@ function createBridge(opts) {
       }
       if (method === 'POST' && !taskId) {
         const body = await readBody(req);
-        sendJson(res, 201, createTask(ctx, body));
+        const task = createTask(ctx, body);
+        scheduleAutoDrain(entry);
+        sendJson(res, 201, task);
         return;
       }
       if (method === 'PATCH' && taskId) {
@@ -783,58 +1000,74 @@ function createBridge(opts) {
       return;
     }
 
+    const galleryEventsMatch = pathname.match(/^\/api\/projects\/([^/]+)\/gallery-events\/?$/);
+    if (galleryEventsMatch) {
+      const pid = dec(galleryEventsMatch[1]);
+      const entry = resolveEntry(pid);
+      if (!entry) throw httpError(404, 'project not found');
+      requireToken(entry, req, u);
+      if (method !== 'GET') throw httpError(405, 'method not allowed');
+      setCors(res);
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
+      });
+      res.write(': connected\n\n');
+      let streams = galleryStreams.get(pid);
+      if (!streams) {
+        streams = new Set();
+        galleryStreams.set(pid, streams);
+      }
+      streams.add(res);
+      let cleaned = false;
+      const heartbeat = setInterval(() => {
+        if (cleaned) return;
+        try {
+          res.write(': heartbeat\n\n');
+        } catch {}
+      }, galleryHeartbeatMs);
+      if (typeof heartbeat.unref === 'function') heartbeat.unref();
+      const cleanupStream = () => {
+        if (cleaned) return;
+        cleaned = true;
+        clearInterval(heartbeat);
+        const set = galleryStreams.get(pid);
+        if (set) {
+          set.delete(res);
+          if (!set.size) galleryStreams.delete(pid);
+        }
+      };
+      req.on('close', cleanupStream);
+      req.on('error', cleanupStream);
+      res.on('close', cleanupStream);
+      res.on('error', cleanupStream);
+      return;
+    }
+
+    const galleryPresenceMatch = pathname.match(/^\/api\/projects\/([^/]+)\/gallery-presence\/?$/);
+    if (galleryPresenceMatch) {
+      const pid = dec(galleryPresenceMatch[1]);
+      const entry = resolveEntry(pid);
+      if (!entry) throw httpError(404, 'project not found');
+      requireToken(entry, req, u);
+      if (method !== 'GET') throw httpError(405, 'method not allowed');
+      const streams = galleryStreams.get(pid);
+      sendJson(res, 200, { active: Boolean(streams && streams.size) });
+      return;
+    }
+
     const drainMatch = pathname.match(/^\/api\/projects\/([^/]+)\/drain\/?$/);
     if (drainMatch) {
       const pid = dec(drainMatch[1]);
       const entry = resolveEntry(pid);
       if (!entry) throw httpError(404, 'project not found');
       requireToken(entry, req, u);
-      const ctx = entry.ctx;
       if (method !== 'POST') throw httpError(405, 'method not allowed');
       if (req.headers['x-eq-drain'] !== 'start') throw httpError(403, 'missing X-EQ-Drain header');
-      if (!entry.drainCmd) {
-        sendJson(res, 409, {
-          error: 'No drain command configured (install opencode or set EQ_DRAIN_CMD)',
-          prompt: 'Drain the markit queue for this project',
-        });
-        return;
-      }
-      if (drainRunning.has(ctx.projectId)) {
-        sendJson(res, 409, { error: 'Drain already running' });
-        return;
-      }
-      drainRunning.add(ctx.projectId);
-      let child;
-      try {
-        child = spawn(entry.drainCmd, {
-          shell: true,
-          cwd: ctx.projectPath,
-          env: {
-            ...process.env,
-            EQ_CLI: path.join(__dirname, 'eq.js'),
-            EQ_PROJECT: ctx.projectPath,
-            EQ_PROJECT_ID: ctx.projectId,
-            EQ_STATE_DIR: ctx.stateDir,
-          },
-        });
-      } catch (err) {
-        drainRunning.delete(ctx.projectId);
-        throw httpError(500, 'could not start drain: ' + err.message);
-      }
-      child.stdout.pipe(process.stdout);
-      child.stderr.pipe(process.stderr);
-      if (child.stdout) child.stdout.on('error', function () {});
-      if (child.stderr) child.stderr.on('error', function () {});
-      child.on('error', (err) => {
-        console.error('markit drain failed to start: ' + err.message);
-        drainRunning.delete(ctx.projectId);
-      });
-      child.on('close', (code) => {
-        console.log('markit drain exited with code ' + code);
-        drainRunning.delete(ctx.projectId);
-      });
-      const queued = loadQueue(ctx).filter((t) => t.status === 'queued').length;
-      sendJson(res, 202, { started: true, queued });
+      const result = startDrain(entry);
+      sendJson(res, result.status, result.body);
       return;
     }
 
@@ -950,6 +1183,23 @@ function createBridge(opts) {
       }
     });
   });
+  server.on('close', () => {
+    closing = true;
+    for (const streams of galleryStreams.values()) {
+      for (const res of streams) {
+        try {
+          res.end();
+        } catch {}
+      }
+    }
+    galleryStreams.clear();
+    for (const child of drainChildren.values()) {
+      try {
+        child.kill('SIGTERM');
+      } catch {}
+    }
+    drainChildren.clear();
+  });
   server.getProjects = () =>
     allEntries().map((entry) => ({
       projectPath: entry.ctx.projectPath,
@@ -959,7 +1209,7 @@ function createBridge(opts) {
   return server;
 }
 
-const VALUED_FLAGS = new Set(['project', 'state-dir', 'port', 'file', 'label', 'note', 'reason', 'origin', 'drain-cmd', 'section', 'size']);
+const VALUED_FLAGS = new Set(['project', 'state-dir', 'port', 'file', 'label', 'note', 'reason', 'origin', 'drain-cmd', 'section', 'size', 'proxy', 'proxy-port']);
 
 function parseArgs(argv) {
   const out = { command: null, positionals: [], opts: {} };
@@ -997,13 +1247,103 @@ function cleanLine(s) {
   return String(s === null || s === undefined ? '' : s).replace(/[\u001b\u0000-\u001f]/g, ' ').split('```').join('~~~');
 }
 
+function parsePortOption(raw, fallback, flag) {
+  const value = raw === undefined || raw === null ? String(fallback) : typeof raw === 'string' ? raw.trim() : '';
+  if (!/^\d+$/.test(value)) throw new Error(flag + ' must be an integer between 1 and 65535');
+  const port = Number(value);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error(flag + ' must be an integer between 1 and 65535');
+  }
+  return port;
+}
+
+function fetchGalleryPresence(port, projectId, token) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (active) => {
+      if (settled) return;
+      settled = true;
+      resolve(active);
+    };
+    let request;
+    try {
+      request = http.get(
+        {
+          host: '127.0.0.1',
+          port,
+          path:
+            '/api/projects/' +
+            encodeURIComponent(projectId) +
+            '/gallery-presence?token=' +
+            encodeURIComponent(token),
+          headers: { Accept: 'application/json' },
+          timeout: 1000,
+          agent: false,
+        },
+        (res) => {
+          const chunks = [];
+          res.on('data', (chunk) => chunks.push(chunk));
+          res.on('end', () => {
+            if (res.statusCode !== 200) return finish(false);
+            try {
+              const data = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+              finish(Boolean(data && data.active === true));
+            } catch {
+              finish(false);
+            }
+          });
+          res.on('error', () => finish(false));
+        }
+      );
+    } catch {
+      return finish(false);
+    }
+    request.on('timeout', () => {
+      try {
+        request.destroy();
+      } catch {}
+      finish(false);
+    });
+    request.on('error', () => finish(false));
+  });
+}
+
+function launchGallery(url) {
+  const override = process.env.EQ_OPEN_CMD;
+  let command;
+  let args;
+  if (typeof override === 'string' && override.trim()) {
+    const parts = override.trim().split(/\s+/);
+    command = parts[0];
+    args = parts.slice(1).concat(url);
+  } else if (process.platform === 'darwin') {
+    command = 'open';
+    args = [url];
+  } else if (process.platform === 'win32') {
+    command = 'cmd';
+    args = ['/c', 'start', '', url];
+  } else {
+    command = 'xdg-open';
+    args = [url];
+  }
+  try {
+    const child = spawn(command, args, { detached: true, stdio: 'ignore' });
+    child.on('error', () => {});
+    child.unref();
+  } catch {
+    return false;
+  }
+  return true;
+}
+
 function printUsage() {
   console.log([
     'Usage: eq <command> --project <path> [--state-dir <dir>]',
     'Commands:',
     '  init --project <path> [--origin http://localhost:5173] [--drain-cmd "..."] [--port 7331]',
     '  url --project <path> [--port 7331]',
-    '  serve --project <path> [--port 7331] | serve --all [--port 7331]',
+    '  open --project <path> [--port 7331]',
+    '  serve --project <path> [--port 7331] [--proxy <upstream-url>] [--proxy-port 7340] | serve --all [--port 7331]',
     '  status --project <path>',
     '  list --project <path>',
     '  drain --project <path>',
@@ -1103,15 +1443,62 @@ function runCli(argv) {
       );
       return 0;
     }
+    case 'open': {
+      const ctx = requireCtx();
+      const meta = ensureProject(ctx);
+      const port = parsePortOption(opts.port, 7331, '--port');
+      const url = 'http://127.0.0.1:' + port + '/gallery?project=' + ctx.projectId + '&token=' + meta.token;
+      return fetchGalleryPresence(port, ctx.projectId, meta.token).then((active) => {
+        if (active) {
+          console.log('Gallery already open: ' + url);
+          return 0;
+        }
+        if (!launchGallery(url)) {
+          console.error('Could not launch browser; open this URL: ' + url);
+          return 1;
+        }
+        console.log('Opening gallery: ' + url);
+        return 0;
+      });
+    }
     case 'serve': {
       const hasProject = typeof opts.project === 'string' && !!opts.project;
       const all = opts.all === true;
       if ((hasProject && all) || (!hasProject && !all)) {
         throw new Error('serve requires exactly one of --project <path> or --all');
       }
-      const port = Number.parseInt(typeof opts.port === 'string' ? opts.port : '7331', 10);
-      if (!Number.isInteger(port) || port < 1 || port > 65535) {
-        throw new Error('--port must be an integer between 1 and 65535');
+      if (all && opts.proxy !== undefined) {
+        throw new Error('--proxy cannot be used with serve --all');
+      }
+      const port = parsePortOption(opts.port, 7331, '--port');
+      let proxyUpstream = '';
+      let proxyPort = 7340;
+      if (opts.proxy !== undefined) {
+        if (typeof opts.proxy !== 'string' || !opts.proxy.trim()) {
+          throw new Error('--proxy requires an upstream URL, e.g. http://localhost:5173');
+        }
+        let upstreamUrl;
+        try {
+          upstreamUrl = new URL(opts.proxy);
+        } catch {
+          throw new Error('--proxy must be a valid http(s) URL, e.g. http://localhost:5173');
+        }
+        if (upstreamUrl.protocol !== 'http:' && upstreamUrl.protocol !== 'https:') {
+          throw new Error('--proxy must be an http(s) URL, e.g. http://localhost:5173');
+        }
+        if (!upstreamUrl.hostname) {
+          throw new Error('--proxy must be an http(s) URL, e.g. http://localhost:5173');
+        }
+        proxyUpstream = upstreamUrl.origin;
+        if (opts['proxy-port'] !== undefined) {
+          proxyPort = parsePortOption(opts['proxy-port'], 7340, '--proxy-port');
+        }
+        if (proxyPort === port) {
+          throw new Error('--proxy-port must differ from --port');
+        }
+      } else if (opts['proxy-port'] !== undefined) {
+        parsePortOption(opts['proxy-port'], 7340, '--proxy-port');
+        throw new Error('--proxy-port requires --proxy <upstream-url>');
       }
       const ctx = hasProject ? createContext(opts.project, stateDir) : null;
       const meta = ctx ? ensureProject(ctx) : null;
@@ -1130,6 +1517,34 @@ function runCli(argv) {
         if (ctx) {
           console.log('Project: ' + ctx.projectPath + ' (' + ctx.projectId + ')');
           console.log('Gallery: http://127.0.0.1:' + p + '/gallery?project=' + ctx.projectId + '&token=' + meta.token);
+          if (proxyUpstream) {
+            const { createProxyServer } = require('./proxy');
+            const proxyServer = createProxyServer({
+              upstream: proxyUpstream,
+              bridgePort: p,
+              projectId: ctx.projectId,
+              token: meta.token,
+            });
+            server.on('close', () => {
+              try {
+                proxyServer.close();
+              } catch {}
+            });
+            proxyServer.on('error', (err) => {
+              if (err.code === 'EADDRINUSE') {
+                console.error('Proxy port ' + proxyPort + ' already in use. Pass --proxy-port <other>.');
+              } else {
+                console.error(err.message);
+              }
+              try {
+                server.close();
+              } catch {}
+              process.exit(1);
+            });
+            proxyServer.listen(proxyPort, '127.0.0.1', () => {
+              console.log('Site proxy: http://127.0.0.1:' + proxyPort + ' -> ' + proxyUpstream);
+            });
+          }
           return;
         }
         const projects = server.getProjects();
@@ -1198,6 +1613,16 @@ function runCli(argv) {
         );
         console.log('URL: ' + cleanLine(t.url || '-'));
         if (t.versionId) console.log('Version: ' + t.versionId);
+        if (t.match) {
+          const classes = Array.isArray(t.match.classes) && t.match.classes.length
+            ? '.' + t.match.classes.join('.')
+            : '';
+          console.log(
+            'Match: ' +
+              cleanLine(t.match.tag + classes) +
+              (typeof t.match.count === 'number' ? ' (count: ' + t.match.count + ')' : '')
+          );
+        }
         if (t.action === 'text') console.log('New text: ' + cleanLine(t.value || ''));
         console.log('Selector: ' + cleanLine((t.element && t.element.selector) || ''));
         console.log('Fingerprint:');
@@ -1268,13 +1693,15 @@ function runCli(argv) {
 }
 
 if (require.main === module) {
-  try {
-    const code = runCli(process.argv.slice(2));
-    if (typeof code === 'number' && code !== 0) process.exit(code);
-  } catch (err) {
-    console.error(err.message);
-    process.exit(1);
-  }
+  Promise.resolve()
+    .then(() => runCli(process.argv.slice(2)))
+    .then((code) => {
+      if (typeof code === 'number' && code !== 0) process.exit(code);
+    })
+    .catch((err) => {
+      console.error(err.message);
+      process.exit(1);
+    });
 }
 
 module.exports = {

@@ -6,8 +6,11 @@ description: Initialize Markit (click-to-edit queue) for the current project. Us
 # Markit — project init
 
 Markit state lives outside the target project. Never copy tool files
-into the project, and never edit project HTML. The user pastes the
-one-line snippet themselves.
+into the project, and never edit project HTML. The local dev proxy injects
+the overlay at runtime, so no `<script>` line is needed in project files.
+Keep the manual snippet only as an explicit fallback when the proxy cannot
+be used (for example a dev server the proxy cannot front). Existing Markit
+script tags in project files are harmless but no longer required.
 
 ## 1. Locate the Markit install
 
@@ -28,16 +31,18 @@ node "${MARKIT_HOME:-$HOME/Documents/Tools/markit}/eq.js" init --project "$PWD"
 
 Add `--origin <url>` only when the user gave a dev-server origin (for
 example `http://localhost:5173`); `init` validates and stores it in the
-state dir. To connect the queue panel's play button to the user's coding
+state dir. Queued tasks apply automatically as soon as they are queued when a
+drain command exists. To connect automatic draining to the user's coding
 agent CLI, pass `--drain-cmd '<command>'`; any shell command works and
 is persisted in the state dir. Without it, Markit uses `opencode` when
-installed, else falls back to copying a prompt. Ask the user which agent
-CLI they use if unsure — never guess. `init` is idempotent — safe to
-re-run. It prints the project id, the state dir (outside the project), the
-exact serve command, the tokenized script snippet, and the tokenized
-gallery URL. The token is generated once and stored in `project.json`;
-re-running `init` keeps it. Existing snippets without a token stop working;
-re-run `init` or `eq url --project "$PWD"` to print the new one.
+installed; if none is available, tasks stay queued and the user can ask an
+agent to drain Markit. Ask the user which agent CLI they use if unsure —
+never guess. `init` is idempotent — safe to re-run. It prints the project
+id, the state dir (outside the project), the exact serve command, the
+manual fallback snippet, and the tokenized gallery URL. The token is
+generated once and stored in `project.json`; re-running `init` keeps it.
+Existing snippets without a token stop working; re-run `init` or
+`eq url --project "$PWD"` to print the new one.
 
 ## 3. Make the drain skill available
 
@@ -50,15 +55,30 @@ project-local skills folder into existence.
 
 ## 4. Hand back next steps
 
-Relay from the `init` output, verbatim where possible:
+1. Start the bridge and dev proxy. Determine the existing dev server
+   upstream URL/port (for example `http://localhost:5173`), then run:
+   ```sh
+   node "${MARKIT_HOME:-$HOME/Documents/Tools/markit}/eq.js" serve --project "$PWD" --proxy <upstream-url> --proxy-port 7340
+   ```
+   (or reuse an existing bridge/proxy). Use `serve --all` to serve every
+   initialized project from one bridge; `--proxy` requires
+   `serve --project`. Do not write anything into project files.
+2. Open the proxy URL (`http://127.0.0.1:7340/`, not the raw dev server
+   URL) so the overlay is injected at runtime. The proxy forwards assets,
+   API calls, SSE, and WebSockets and adds the bridge script to HTML
+   responses. The bridge prints the site proxy URL, the bridge URL, and
+   the tokenized gallery URL.
+3. Use `node .../eq.js open --project "$PWD"` to open or reuse the versions
+   gallery tab. Queued tasks apply automatically after queueing when a
+   drain command is configured (`--drain-cmd` or `EQ_DRAIN_CMD`); set
+   `EQ_AUTO_DRAIN=0` to opt out. Without a drain command, tasks remain
+   queued and the user can ask the `markit` agent skill to drain them; the
+   queue panel has no play button.
+4. Manual fallback only when the proxy cannot be used: paste the printed
+   one-line snippet before `</body>` in the site's HTML entry:
+   `<script src="http://127.0.0.1:<port>/inject.js?project=<projectId>&token=<token>"></script>`
+   and hand back the tokenized gallery URL:
+   `http://127.0.0.1:<port>/gallery?project=<projectId>&token=<token>`.
 
-- the serve command to start the bridge (use `serve --all` to serve every
-  initialized project from one bridge, or `serve --project <path>` for one)
-- the exact one-line snippet to paste before `</body>` in their site's
-  HTML entry: `<script src="http://127.0.0.1:<port>/inject.js?project=<projectId>&token=<token>"></script>`
-- the tokenized gallery URL:
-  `http://127.0.0.1:<port>/gallery?project=<projectId>&token=<token>`
-- queued edits drain via the `markit` skill or the queue panel's play
-  button (configured with `--drain-cmd` or `EQ_DRAIN_CMD`)
-
-Do not edit project HTML yourself; give the user the snippet to paste.
+Do not edit project HTML yourself; give the user the manual snippet only
+as an explicit fallback.

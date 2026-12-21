@@ -17,7 +17,6 @@
   var versionId = base.searchParams.get('version') || null;
   var embeddedGallery = base.searchParams.get('gallery') === '1';
   var apiQueue = bridgeOrigin + '/api/projects/' + encodeURIComponent(projectId) + '/queue';
-  var apiDrain = bridgeOrigin + '/api/projects/' + encodeURIComponent(projectId) + '/drain';
 
   function apiFetch(url, opts) {
     var o = opts || {};
@@ -150,7 +149,100 @@
     return parts.join(' > ');
   }
 
-  function fingerprint(el) {
+  function classListFor(el) {
+    if (el.classList && el.classList.length) return Array.prototype.slice.call(el.classList);
+    if (el.getAttribute && el.getAttribute('class')) return el.getAttribute('class').split(/\s+/).filter(Boolean);
+    return [];
+  }
+
+  function sortedClassesFor(el) {
+    return classListFor(el).slice().sort();
+  }
+
+  function layoutSnapshot(el) {
+    var doc = el.ownerDocument || document;
+    var win = doc.defaultView || window;
+    var cs;
+    try {
+      cs = win.getComputedStyle(el);
+    } catch (e) {
+      return null;
+    }
+    var self = {
+      display: cs.display,
+      position: cs.position,
+      float: cs.cssFloat || cs.float || 'none',
+      margin: cs.margin,
+      flex: cs.flex,
+      flexGrow: cs.flexGrow,
+      flexShrink: cs.flexShrink,
+      flexBasis: cs.flexBasis,
+      gridRow: cs.gridRow,
+      gridColumn: cs.gridColumn,
+      gridArea: cs.gridArea,
+      alignSelf: cs.alignSelf,
+      justifySelf: cs.justifySelf,
+      order: cs.order,
+    };
+    if (cs.width && cs.width !== 'auto') self.width = cs.width;
+    if (cs.height && cs.height !== 'auto') self.height = cs.height;
+    var parentEl = el.parentElement;
+    var parent = null;
+    var siblings = { count: 0, onlyChild: true };
+    if (parentEl) {
+      var pcs = null;
+      try {
+        pcs = win.getComputedStyle(parentEl);
+      } catch (e) {}
+      var childCount = parentEl.children ? parentEl.children.length : 0;
+      parent = {
+        selector: selectorFor(parentEl),
+        tag: /svg/i.test(parentEl.namespaceURI || '') ? parentEl.tagName : parentEl.tagName.toLowerCase(),
+        classes: classListFor(parentEl),
+        childCount: childCount,
+      };
+      if (pcs) {
+        parent.display = pcs.display;
+        parent.flexDirection = pcs.flexDirection;
+        parent.flexWrap = pcs.flexWrap;
+        parent.gridTemplateColumns = pcs.gridTemplateColumns;
+        parent.gridTemplateRows = pcs.gridTemplateRows;
+        parent.gap = pcs.gap;
+        parent.alignItems = pcs.alignItems;
+        parent.justifyContent = pcs.justifyContent;
+        parent.position = pcs.position;
+      }
+      siblings = { count: Math.max(0, childCount - 1), onlyChild: childCount === 1 };
+    }
+    return { self: self, parent: parent, siblings: siblings };
+  }
+
+  function deleteAllInfo(el) {
+    var doc = el.ownerDocument || document;
+    var sorted = sortedClassesFor(el);
+    var tag = /svg/i.test(el.namespaceURI || '') ? el.tagName : el.tagName.toLowerCase();
+    var selector = tag;
+    for (var i = 0; i < sorted.length; i++) selector += '.' + cssEscapeIdent(sorted[i]);
+    var nodes;
+    try {
+      nodes = doc.querySelectorAll(selector);
+    } catch (e) {
+      nodes = doc.getElementsByTagName(tag);
+    }
+    var targetClasses = sorted.join(' ');
+    var matches = [];
+    for (var j = 0; j < nodes.length; j++) {
+      var node = nodes[j];
+      if (node === host || (host.contains && host.contains(node))) continue;
+      var nodeTag = /svg/i.test(node.namespaceURI || '') ? node.tagName : node.tagName.toLowerCase();
+      if (nodeTag !== tag) continue;
+      if (sortedClassesFor(node).join(' ') !== targetClasses) continue;
+      matches.push(node);
+    }
+    return { tag: tag, classes: sorted, count: matches.length };
+  }
+
+  function fingerprint(el, withLayout) {
     var rect = elementRect(el);
     var attrs = {};
     var wanted = ['role', 'title', 'name', 'type', 'href', 'src', 'alt'];
@@ -165,9 +257,7 @@
       var v = el.getAttribute(name);
       if (v !== null && v !== '') attrs[name] = v;
     });
-    var classes = [];
-    if (el.classList && el.classList.length) classes = Array.prototype.slice.call(el.classList);
-    else if (el.getAttribute && el.getAttribute('class')) classes = el.getAttribute('class').split(/\s+/).filter(Boolean);
+    var classes = classListFor(el);
     var ownText = '';
     if (el.childNodes) {
       for (var c = 0; c < el.childNodes.length; c++) {
@@ -175,7 +265,7 @@
       }
     }
     ownText = (ownText || el.textContent || '').trim().slice(0, 120);
-    return {
+    var fp = {
       selector: selectorFor(el),
       tag: /svg/i.test(el.namespaceURI || '') ? el.tagName : el.tagName.toLowerCase(),
       id: el.id || '',
@@ -190,6 +280,11 @@
       },
       path: [fullPath(el)],
     };
+    if (withLayout) {
+      var layout = layoutSnapshot(el);
+      if (layout) fp.layout = layout;
+    }
+    return fp;
   }
 
   function esc(s) {
@@ -215,9 +310,7 @@
     edit: '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
     trash: '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>',
     text: '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/></svg>',
-    duplicate: '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>',
     list: '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>',
-    play: '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 4.5v15l13-7.5Z" fill="currentColor" stroke="none"/></svg>',
     refresh: '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>',
     close: '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 6 6 18M6 6l12 12"/></svg>',
     check: '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg>',
@@ -239,14 +332,15 @@
 <span id="eq-ballWrap"><button id="eq-ball" type="button" title="markit — pick an element" aria-label="markit: pick an element" aria-pressed="false">${ICONS.markit}</button><span id="eq-badge" hidden>0</span></span>
 </div>
 <div id="sel" role="dialog" aria-label="Edit or delete element" hidden>
-<div id="actRow"><button id="eq-act-edit" type="button" title="Edit" aria-label="Edit">${ICONS.edit}<span>Edit</span></button><button id="eq-act-delete" type="button" title="Delete" aria-label="Delete">${ICONS.trash}<span>Delete</span></button><button id="eq-act-text" type="button" title="Edit text" aria-label="Edit text">${ICONS.text}<span>Text</span></button><button id="eq-act-duplicate" type="button" title="Duplicate" aria-label="Duplicate">${ICONS.duplicate}<span>Duplicate</span></button></div>
+<div id="actRow"><button id="eq-act-edit" type="button" title="Edit" aria-label="Edit">${ICONS.edit}<span>Edit</span></button><button id="eq-act-delete" type="button" title="Delete" aria-label="Delete">${ICONS.trash}<span>Delete</span></button><button id="eq-act-text" type="button" title="Edit text" aria-label="Edit text">${ICONS.text}<span>Text</span></button><button id="eq-act-delete-all" type="button" title="Delete all matching elements" aria-label="Delete all matching elements">${ICONS.trash}<span>Delete all</span></button></div>
 <div id="editBlock" hidden><textarea id="note" rows="3" aria-label="Describe the change" placeholder="Describe the change… (Enter to queue)"></textarea></div>
 <div id="err" role="alert" hidden></div>
 </div>
 <div id="panel" role="dialog" aria-label="Queue" hidden>
-<div id="head"><strong>Queue</strong><span id="conn" aria-live="polite">connecting…</span><button id="eq-apply" type="button" title="Start agent drain" aria-label="Apply queue">${ICONS.play}</button><button id="refresh" type="button" title="Refresh" aria-label="Refresh">${ICONS.refresh}</button><button id="close" type="button" title="Close queue" aria-label="Close queue">${ICONS.close}</button></div>
+<div id="head"><strong>Queue</strong><span id="conn" aria-live="polite">connecting…</span><button id="refresh" type="button" title="Refresh" aria-label="Refresh">${ICONS.refresh}</button><button id="close" type="button" title="Close queue" aria-label="Close queue">${ICONS.close}</button></div>
 <div id="panelErr" role="alert" hidden></div>
 <div id="list"></div>
+<div id="hint" class="meta">Queued tasks apply automatically when a drain command is configured. Without one, ask an agent to drain Markit.</div>
 </div>`;
   (document.body || document.documentElement).appendChild(host);
 
@@ -269,21 +363,20 @@
   var actEditEl = $('#eq-act-edit');
   var actDelEl = $('#eq-act-delete');
   var actTextEl = $('#eq-act-text');
-  var actDupEl = $('#eq-act-duplicate');
+  var actDelAllEl = $('#eq-act-delete-all');
   var editBlockEl = $('#editBlock');
   var actRowEl = $('#actRow');
-  var applyEl = $('#eq-apply');
 
   var pickMode = false;
   var selected = null;
   var selTargetEl = null;
+  var deleteAllMatch = null;
   var inlineEdit = null;
   var submitting = false;
   var prevCursor = '';
   var editingTaskId = null;
   var lastRunN = 0;
   var finishTimer = null;
-  var drainStarting = false;
   var loadSeq = 0;
   var pollTimer = null;
   var lastTipEl = null;
@@ -487,6 +580,7 @@
     if (selEl.classList.contains('open')) {
       selected = null;
       selTargetEl = null;
+      deleteAllMatch = null;
       noteEl.value = '';
       hidePop(selEl);
       showError('');
@@ -659,9 +753,18 @@
     selEl.style.top = top + 'px';
   }
 
+  function updateDeleteAllButton(info) {
+    var n = info && typeof info.count === 'number' ? info.count : 0;
+    var label = 'Delete all ' + n + ' matching element' + (n === 1 ? '' : 's');
+    actDelAllEl.title = label;
+    actDelAllEl.setAttribute('aria-label', label);
+  }
+
   function select(el) {
-    selected = fingerprint(el);
+    selected = fingerprint(el, true);
     selTargetEl = el;
+    deleteAllMatch = deleteAllInfo(el);
+    updateDeleteAllButton(deleteAllMatch);
     showChoice();
     stopPick();
     hidePop(panel);
@@ -845,51 +948,13 @@
 
   $('#refresh').addEventListener('click', loadQueue);
 
-  applyEl.addEventListener('click', function () {
-    if (drainStarting) return;
-    drainStarting = true;
-    apiFetch(apiDrain, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-EQ-Drain': 'start' },
-      body: '{}',
-    })
-      .then(function (r) {
-        return r.json().then(function (d) {
-          return { ok: r.ok, status: r.status, d: d };
-        });
-      })
-      .then(function (res) {
-        drainStarting = false;
-        if (res.ok) {
-          showPanelError('Drain started — agent applying queued tasks; list refreshes automatically.');
-          loadQueue();
-          return;
-        }
-        if (res.status === 409 && res.d.prompt) {
-          var msg = 'No coding agent command available.';
-          try {
-            navigator.clipboard.writeText(res.d.prompt).then(
-              function () { showPanelError(msg + ' Prompt copied — paste into your coding agent.'); },
-              function () { showPanelError(msg + ' Copy this prompt into your coding agent: ' + res.d.prompt); }
-            );
-          } catch (e) {
-            showPanelError(msg + ' Copy this prompt into your coding agent: ' + res.d.prompt);
-          }
-          return;
-        }
-        showPanelError(res.d.error || 'Could not start drain.');
-      })
-      .catch(function (err) {
-        drainStarting = false;
-        showPanelError('Could not reach bridge: ' + err.message);
-      });
-  });
   ballEl.addEventListener('click', function () {
     if (pickMode) {
       stopPick();
       return;
     }
     selected = null;
+    deleteAllMatch = null;
     noteEl.value = '';
     showError('');
     startPick();
@@ -907,9 +972,9 @@
   actTextEl.addEventListener('click', function () {
     startInlineEdit();
   });
-  actDupEl.addEventListener('click', function () {
-    if (!selected || submitting) return;
-    sendTask({ action: 'duplicate', note: 'Duplicate this element' });
+  actDelAllEl.addEventListener('click', function () {
+    if (!selected || submitting || !deleteAllMatch) return;
+    sendTask({ action: 'delete-all', note: 'Delete all matching elements', match: deleteAllMatch });
   });
   function submitTask(isDelete) {
     if (!selected || submitting) return;
@@ -935,6 +1000,7 @@
       element: selected,
     };
     if (payload.action === 'text') body.value = payload.value;
+    if (payload.match) body.match = payload.match;
     submitting = true;
     apiFetch(apiQueue, {
       method: 'POST',
@@ -955,6 +1021,7 @@
         submitting = false;
         selected = null;
         selTargetEl = null;
+        deleteAllMatch = null;
         noteEl.value = '';
         hidePop(selEl);
         showError('');
@@ -1008,6 +1075,7 @@
     inlineEdit = null;
     selected = null;
     selTargetEl = null;
+    deleteAllMatch = null;
     hidePop(selEl);
     stopPick();
     showError('');

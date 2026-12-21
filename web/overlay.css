@@ -25,16 +25,15 @@ button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 button.active{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
 #head button{width:32px;height:32px;padding:0;border:0;background:transparent;color:var(--text-secondary);border-radius:9px}
 #head button:hover{background:var(--surface-secondary);color:var(--text-primary)}
-#eq-apply{background:var(--accent);color:var(--on-accent);border-color:transparent}
-#eq-apply:hover{background:var(--accent-hover);color:var(--on-accent)}
 #actRow{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 #actRow button{width:100%;min-height:36px;padding:8px 12px;font-size:13px;font-weight:600;border-radius:9px}
 #eq-act-edit{background:var(--accent);color:var(--on-accent);border-color:transparent}
 #eq-act-edit:hover{background:var(--accent-hover)}
-#eq-act-delete{background:var(--destructive-soft);color:var(--destructive);border-color:transparent}
-#eq-act-delete:hover{background:var(--destructive-soft-hover)}
-#eq-act-text,#eq-act-duplicate{background:var(--surface-secondary);color:var(--text-primary)}
-#eq-act-text:hover,#eq-act-duplicate:hover{background:var(--surface-tertiary)}
+#eq-act-delete,#eq-act-delete-all{background:var(--destructive-soft);color:var(--destructive);border-color:transparent}
+#eq-act-delete:hover,#eq-act-delete-all:hover{background:var(--destructive-soft-hover)}
+#eq-act-text{background:var(--surface-secondary);color:var(--text-primary)}
+#eq-act-text:hover{background:var(--surface-tertiary)}
+#hint{margin-top:8px}
 #cluster{position:fixed;right:16px;bottom:16px;display:flex;align-items:center;gap:10px;pointer-events:none;animation:eqCluster .28s var(--ease-enter) both}
 :host(.embedded-gallery) #cluster{right:76px}
 :host(.embedded-gallery) #panel{right:76px}

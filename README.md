@@ -7,20 +7,22 @@
 
 # Markit
 
-Point at an element on your dev site. Queue the edit, text change, duplicate,
-or deletion. Let your coding agent apply it.
+Point at an element on your dev site. Queue the edit, text change, deletion,
+or delete all matching elements. Let your coding agent apply it.
 
 Markit puts a tiny overlay on your local dev page. Click any element, add a
-note, edit its text in place, duplicate it, or mark it for deletion, and the
-task lands in a local queue. Your coding agent drains the queue in order,
-re-verifies every selector, and applies the change.
+note, edit its text in place, or mark it for deletion, and the task lands in a
+local queue. Your coding agent drains the queue in order, re-verifies every
+selector, and applies the change. Tasks drain automatically as soon as they are
+queued when a drain command is configured.
 
 Markit also publishes standalone HTML design variants to a gallery. Preview
 each variant full-viewport from a floating panel, pick an element inside a
 preview, or queue applying a variant to your project.
 
-State lives outside your project. The only project change is one `<script>`
-line pasted into your site. See [Storage](#storage).
+State lives outside your project. The local dev proxy injects the overlay at
+runtime, so no `<script>` line or other file change is needed in your project.
+See [Storage](#storage) and [Quick start](#quick-start).
 
 Vibe coded with AI coding agents, in the open.
 
@@ -33,7 +35,7 @@ review generated variants in the gallery.
 
 | Queue panel | Versions gallery |
 | --- | --- |
-| ![Queue panel with queued edits, edit and delete actions, and the play button](docs/preview-queue.png) | ![Versions gallery showing three variants and the apply button](docs/preview-gallery.png) |
+| ![Queue panel with queued edits, edit and delete actions](docs/preview-queue.png) | ![Versions gallery showing three variants and the apply button](docs/preview-gallery.png) |
 
 ## Quick start
 
@@ -52,10 +54,10 @@ node ~/Documents/Tools/markit/eq.js init \
 `--origin` is optional. The bridge accepts loopback origins by default; set
 this when your dev server uses another origin.
 
-To configure the queue panel's play button, add
-`--drain-cmd '<command>'` to `init`. Any agent CLI or shell command works,
-for example `--drain-cmd 'claude -p "Drain the markit queue for this project"'`.
-See [Drain command](#drain-command).
+To configure automatic draining, add `--drain-cmd '<command>'` to `init`.
+Any agent CLI or shell command works, for example
+`--drain-cmd 'claude -p "Drain the markit queue for this project"'`. See
+[Drain command](#drain-command).
 
 ### 2. Start the bridge
 
@@ -79,11 +81,29 @@ projects lazily: projects initialized while it runs work without a restart.
 The root page at `http://127.0.0.1:7331/` lists every project with its
 tokenized gallery link.
 
-### 3. Paste one line into your site
+### 3. Proxy your dev server (injection-free)
 
-Add this before `</body>` in your site's HTML entry. `init` prints the exact
-tokenized line, and `eq url --project <path>` prints it again without
-re-running init:
+Start the bridge in front of your existing dev server:
+
+```sh
+node ~/Documents/Tools/markit/eq.js serve \
+  --project /absolute/path/to/project \
+  --proxy http://localhost:5173 \
+  --proxy-port 7340
+```
+
+Open the proxy URL (`http://127.0.0.1:7340/`), not the raw dev server URL.
+The proxy listens on loopback only, forwards assets, API calls, SSE, and
+WebSockets to the upstream, and injects the tokenized overlay script into
+HTML responses at runtime. Navigation, gzip/br HTML, CSP, redirects, and HMR
+WebSockets are handled. Nothing is written into the project.
+
+The bridge prints the bridge URL, the site proxy URL, and the tokenized
+gallery URL. Use `--proxy-port` to pick another proxy port. `--proxy` cannot
+be combined with `serve --all`.
+
+**Manual fallback.** If the proxy cannot be used, paste the one-line snippet
+printed by `init` before `</body>` in your site's HTML entry:
 
 ```html
 <script src="http://127.0.0.1:7331/inject.js?project=<projectId>&token=<token>"></script>
@@ -92,10 +112,9 @@ re-running init:
 Each project gets its own random token, stored in `project.json` outside the
 project. The token is required on project pages, scripts, previews, and API
 routes. Old snippets without a token stop working after refresh; re-run
-`init` or `eq url --project "$PWD"` to get the new snippet. This line is
-committed to your repo. If the bridge is down, the script fails to load and
-your page is unaffected. The demo site next to this tool (`../test-site/`)
-uses this install.
+`init` or `eq url --project "$PWD"` to get the new snippet. Existing Markit
+script tags in project files are harmless but no longer required. If the
+bridge is down, the script fails to load and your page is unaffected.
 
 ## How queueing works
 
@@ -104,21 +123,23 @@ uses this install.
    restyle it. Click the ball to arm picking. Click it again, or press `Esc`,
    to disarm. Hover highlights the element and shows its selector.
 2. **Choose.** Click an element. A popup opens with **Edit**, **Delete**,
-   **Text**, and **Duplicate**. Markit fingerprints the element silently: a
+   **Text**, and **Delete all**. Markit fingerprints the element silently: a
    unique `#id`, or a path with `:nth-of-type` segments. With the popup open,
    `Esc` cancels back to picking.
 3. **Queue.** **Delete** queues removal at once, with no comment needed.
-   **Text** edits the element's text in place on plain-text elements and
-   text-like form controls: `Enter` saves, `Esc` cancels, blur saves; nested
-   markup is rejected with a popup error. **Duplicate** queues cloning the
-   element immediately after itself. **Edit** opens a text area: type a short
-   note and press `Enter` to queue it. `Shift+Enter` adds a newline; `Esc`
-   cancels back to picking. You can pick the next element right away. No
-   agent is involved yet.
+   **Delete all** queues removing every element with the same tag and exact
+   class set anywhere on the page; the button's label includes the match
+   count before queueing. **Text** edits the element's text in place on
+   plain-text elements and text-like form controls: `Enter` saves, `Esc`
+   cancels, blur saves; nested markup is rejected with a popup error. **Edit**
+   opens a text area: type a short note and press `Enter` to queue it.
+   `Shift+Enter` adds a newline; `Esc` cancels back to picking. You can pick
+   the next element right away. No agent is involved yet.
 4. **Review.** Click the **Queue** pill to open the task list. Edit or delete
-   queued tasks there; task meta tags show `text`, `duplicate`, and `delete`
-   actions. The play button starts the agent drain. Failed tasks stay visible
-   with the agent's reason.
+   queued tasks there; task meta tags show `text`, `delete`, and `delete-all`
+   actions. Tasks apply automatically as soon as they are queued when a drain
+   command is configured; without one they stay queued for the `markit`
+   skill. Failed tasks stay visible with the agent's reason.
 
 If the bridge is down, the count shows 0. Your typed note and selection are
 kept, and an error is shown. Press `Enter` again once the bridge is back.
@@ -126,17 +147,19 @@ Tasks persist across page reloads and bridge restarts.
 
 ## Drain command
 
-The queue panel's play button runs a shell command with the project root as
-its working directory. The spawned command sees:
+When a drain command is configured, the bridge starts it automatically as
+soon as a task is queued. Tasks queued while a drain is running stay queued
+and start automatically when the running drain exits (claimed tasks are not
+auto-retried). Concurrent starts are refused.
+
+The command runs with the project root as its working directory and sees:
 
 - `EQ_CLI`: absolute path to `eq.js`
 - `EQ_PROJECT`: canonical project path
 - `EQ_PROJECT_ID`: project id
 - `EQ_STATE_DIR`: Markit state dir
 
-Concurrent starts are refused.
-
-The play button resolves its command in this order:
+The drain command resolves in this order:
 
 1. `EQ_DRAIN_CMD` environment variable, when set. An empty value disables
    auto-launch.
@@ -144,8 +167,9 @@ The play button resolves its command in this order:
 3. `opencode run --auto "Drain the markit queue for this project"`, when
    `opencode` is on your `PATH`.
 
-If none is available, the play button copies a drain prompt to your
-clipboard instead.
+If none is available, tasks stay queued and the user can ask an agent to
+drain Markit with the `markit` skill. Set `EQ_AUTO_DRAIN=0` to disable
+automatic draining entirely (manual `eq drain` still works).
 
 Set or override the command:
 
@@ -159,7 +183,10 @@ node ~/Documents/Tools/markit/eq.js init \
 EQ_DRAIN_CMD='opencode run --auto "Drain the markit queue for this project"' \
   node ~/Documents/Tools/markit/eq.js serve --project "$PWD"
 
-# Disable auto-launch; copy the prompt only
+# Disable automatic draining for this bridge
+EQ_AUTO_DRAIN=0 node ~/Documents/Tools/markit/eq.js serve --project "$PWD"
+
+# Disable auto-launch; tasks stay queued
 EQ_DRAIN_CMD='' node ~/Documents/Tools/markit/eq.js serve --project "$PWD"
 ```
 
@@ -174,6 +201,7 @@ the procedure. Copy or link it into your agent's skills folder.
 ```sh
 EQ="node ~/Documents/Tools/markit/eq.js"
 $EQ url     --project "$PWD"                  # tokenized gallery URL + snippet
+$EQ open    --project "$PWD"                  # open gallery, or reuse the open tab
 $EQ drain   --project "$PWD"                  # claim queued tasks in order
 $EQ done    <taskId> --project "$PWD" --note "applied"
 $EQ fail    <taskId> --project "$PWD" --reason "build failed: ..."
@@ -182,10 +210,13 @@ $EQ status  --project "$PWD"                  # counts per status
 $EQ list    --project "$PWD"                  # readable task table
 ```
 
-Drain output prints action tags and `New text:` for `text` tasks. The skill
-applies `action: "text"` by replacing the matched element's text or form
-control value with the task's `value`, and `action: "duplicate"` by cloning
-the matched element immediately after itself.
+Drain output prints action tags, `Match: <tag>.<classes> (count: <n>)` for
+`delete-all` tasks, and `New text:` for `text` tasks. The skill applies
+`action: "text"` by replacing the matched element's text or form control
+value with the task's `value`. Layout-safe deletion rules in the skill cover
+both `delete` and `delete-all` elements, including extra layout context in
+the fingerprint. The backend still accepts `action: "duplicate"` from old
+queued tasks.
 
 The skill enforces three rules:
 
@@ -226,9 +257,15 @@ self-contained HTML files in a temp folder outside the project. Relative
 asset paths will not survive publishing.
 
 Open the gallery at
-`http://127.0.0.1:7331/gallery?project=<projectId>&token=<token>`. `eq url
---project <path>` prints the tokenized URL and snippet; the root page at
-`http://127.0.0.1:7331/` lists projects with tokenized gallery links.
+`http://127.0.0.1:7331/gallery?project=<projectId>&token=<token>`, or let
+`eq open --project <path>` open it. `eq open` checks gallery presence and
+reuses an already open gallery tab instead of opening a new tab every run;
+an open tab polls the version list and reloads itself when a new batch
+publishes. The `markit-versions` skill classifies the prompt as style
+variants, layout variants, or both, and asks only when the intent is
+unclear. `eq url --project <path>` prints the tokenized URL and snippet; the
+root page at `http://127.0.0.1:7331/` lists projects with tokenized gallery
+links.
 
 - The preview fills the viewport like the real site. A small ball in the
   bottom right corner opens the floating versions panel; the ball or Escape
@@ -251,8 +288,8 @@ directory, for example `~/.config/opencode/skills/`.
 
 | Skill | File | What it does |
 | --- | --- | --- |
-| **markit** | `skill/SKILL.md` | Drains the queue. Claims tasks in order, applies each, marks done or failed. |
-| **markit-init** | `skill/init/SKILL.md` | Sets Markit up for a project: runs `eq init`, installs the drain skill, and hands back the snippet to paste. Nothing lands in the project. |
+| **markit** | `skill/SKILL.md` | Drains the queue. Claims tasks in order, applies each with layout-safe delete rules, marks done or failed. |
+| **markit-init** | `skill/init/SKILL.md` | Sets Markit up for a project: runs `eq init`, starts the bridge with the local dev proxy, and hands back the proxy URL. Nothing lands in the project. |
 | **markit-versions** | `skill/versions/SKILL.md` | "Make versions of X": clears old versions, generates standalone HTML variants, publishes the new batch, opens the gallery, and asks the user's opinion on each version through the agent's question UI. You pick. The apply button queues the port into the real project. Element picks inside a preview queue edits. |
 
 ## Storage
@@ -273,15 +310,18 @@ canonical path: a symlinked alias resolves to the same project id.
 
 ### Zero footprint
 
-Apart from the one-line script tag you paste into your site HTML, serve,
-pick, queue, drain, done: zero files inside your project change. No
-`.gitignore` entry needed. Check any time:
+With the local dev proxy, serve, proxy, pick, queue, drain, done: zero files
+inside your project change. No `<script>` tag, `.gitignore` entry, or config
+file is needed. Check any time:
 
 ```sh
 git -C /path/to/project status --porcelain   # before
 # ... full flow ...
 git -C /path/to/project status --porcelain   # after: identical output
 ```
+
+If you use the manual fallback snippet instead of the proxy, the one-line
+script tag in your site HTML is the only project change.
 
 The test suite asserts the same: the project directory stays untouched
 through CLI drain and version publish.
@@ -290,6 +330,7 @@ through CLI drain and version publish.
 
 - `brand/`: logo SVGs and favicons used in this README and the bridge pages.
 - `eq.js`: bridge server, CLI, task store, versions gallery. Start here.
+- `proxy.js`: loopback dev proxy that injects the overlay into HTML responses.
 - `overlay.js`: the in-page UI (ball, pick popup, queue panel). Served at
   `/inject.js`, re-read from disk on every request.
 - `web/`: shared theme, page CSS, HTML templates, `layout.js` renderer,
@@ -326,19 +367,29 @@ repo:
 
 - Plain `http` dev servers only. Loopback origins work by default; other
   origins need `init --origin`. HTTPS pages block the `http://127.0.0.1`
-  script and fetch calls. Strict page CSP may block injection too. A browser
-  extension is the upgrade path.
+  script and fetch calls; the local proxy puts the page on a loopback origin
+  and avoids mixed-content issues, but HTTPS upstream interception and
+  certificate edge cases are not handled. Strict page CSP may still block
+  injection; the proxy makes a best-effort CSP adjustment. A browser
+  extension is the next upgrade path if the proxy is not enough.
+- Proxy compatibility: HMR WebSockets, cookies/domain attributes, CSP
+  variants, redirects, compressed HTML, and streaming responses are handled
+  on a best-effort basis. Dev servers with strict host/origin checks may
+  reject the rewritten upstream origin.
 - No React or Vue source mapping. Identity is a DOM fingerprint. The agent
   re-verifies it at apply time and fails loudly on stale or ambiguous matches.
+- Delete all matches the same tag and exact class set anywhere on the page;
+  the popup shows the match count before queueing. Generic classes can match
+  broad components, so the agent fails when source matches are ambiguous.
 - Clicks inside iframes or shadow DOM land on the host element.
 - One bridge serves one project with `serve --project`, or many with
   `serve --all`. Each project has its own random token; old snippets without
   a token stop working after refresh.
-- The bridge binds loopback only. The project id routes requests; the
-  per-project random token is the shared secret in snippets, gallery pages,
-  previews, and API calls (`X-EQ-Token` or `token` query). HTML pages are not
-  exposed with wildcard CORS. Any local page that learns the token could call
-  the API; acceptable local-dev risk.
+- The bridge and dev proxy bind loopback only. The project id routes requests;
+  the per-project random token is the shared secret in snippets, gallery
+  pages, previews, and API calls (`X-EQ-Token` or `token` query). HTML pages
+  are not exposed with wildcard CORS. Any local page that learns the token
+  could call the API; acceptable local-dev risk.
 - Published previews run their scripts on the bridge origin. That is what
   lets the overlay pick inside them. Only publish previews you generated
   locally.

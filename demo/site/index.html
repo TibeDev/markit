@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Markit Demo Studio</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Demo home">M</a>
+    <nav class="nav" aria-label="Main">
+      <a href="#features">Features</a>
+      <a href="#workflow">Workflow</a>
+    </nav>
+    <button class="cta" type="button">Start</button>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="hero-copy">
+        <p class="eyebrow">Markit demo playground</p>
+        <h1>Point. Pick. Ship cleaner layouts.</h1>
+        <p class="lede">A small page with a two-column hero, repeated feature cards, and clean spacing so layout-safe edits and delete-all are easy to test.</p>
+        <div class="hero-actions">
+          <button class="cta" type="button">Try the overlay</button>
+          <a class="ghost" href="#features">See features</a>
+        </div>
+      </div>
+      <aside class="hero-panel">
+        <h2>Today</h2>
+        <ul class="steps">
+          <li>Pick an element</li>
+          <li>Queue a change</li>
+          <li>Watch the agent apply it</li>
+        </ul>
+      </aside>
+    </section>
+
+    <section id="features" class="features">
+      <div class="section-head">
+        <p class="eyebrow">Delete-all target</p>
+        <h2>Three repeated feature cards</h2>
+      </div>
+      <div class="feature-grid">
+        <article class="feature card">
+          <h3>One</h3>
+          <p>Same tag, same two classes. Delete all should find three matches.</p>
+        </article>
+        <article class="feature card">
+          <h3>Two</h3>
+          <p>Queued tasks start their automatic drain immediately.</p>
+        </article>
+        <article class="feature card">
+          <h3>Three</h3>
+          <p>After removal, the section and grid should not leave dead space.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="workflow" class="workflow">
+      <div class="workflow-copy">
+        <p class="eyebrow">Layout check</p>
+        <h2>Keep spacing intentional</h2>
+        <p>Removing the right hero panel should collapse the hero grid instead of leaving an empty column.</p>
+      </div>
+      <ol class="steps">
+        <li>Start the dev server and proxy</li>
+        <li>Open the proxy URL</li>
+        <li>Pick, queue, and let Markit drain</li>
+      </ol>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>Markit demo fixture</span>
+    <span>No script tag lives in this file.</span>
+  </footer>
+</body>
+</html>

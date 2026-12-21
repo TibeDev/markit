@@ -4,8 +4,12 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const http = require('node:http');
+const net = require('node:net');
+const zlib = require('node:zlib');
 const { spawn, spawnSync } = require('node:child_process');
 const eq = require('../eq.js');
+const createProxyServer = require('../proxy.js');
 
 const EQ = path.join(__dirname, '..', 'eq.js');
 
@@ -40,18 +44,54 @@ function runCli(args) {
   return spawnSync(process.execPath, [EQ, ...args], { encoding: 'utf8' });
 }
 
+function runCliAsync(args, env) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [EQ, ...args], {
+      env: env ? { ...process.env, ...env } : process.env,
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (d) => (stdout += d));
+    child.stderr.on('data', (d) => (stderr += d));
+    child.on('error', reject);
+    child.on('close', (status) => resolve({ status, stdout, stderr }));
+  });
+}
+
+async function waitFor(fn, timeoutMs, intervalMs) {
+  const deadline = Date.now() + (timeoutMs || 2000);
+  for (;;) {
+    try {
+      const value = await fn();
+      if (value) return value;
+    } catch {}
+    if (Date.now() > deadline) throw new Error('timed out waiting for condition');
+    await new Promise((resolve) => setTimeout(resolve, intervalMs || 20));
+  }
+}
+
+async function listen(server) {
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return server.address().port;
+}
+
+async function closeServer(server) {
+  if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
+  await new Promise((resolve) => server.close(resolve));
+}
+
 function tokenFor(ctx) {
   eq.loadQueue(ctx);
   return JSON.parse(fs.readFileSync(path.join(ctx.projectDir, 'project.json'), 'utf8')).token;
 }
 
-async function withServer(ctx, fn) {
-  const server = eq.createBridge(ctx);
+async function withServer(ctx, fn, bridgeOpts) {
+  const server = eq.createBridge({ ...ctx, autoDrain: false, ...(bridgeOpts || {}) });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const port = server.address().port;
   const base = 'http://127.0.0.1:' + port;
   try {
-    return await fn(base, port);
+    return await fn(base, port, server);
   } finally {
     if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
@@ -349,14 +389,17 @@ test('HTTP landing snippet, inject.js, CORS preflight', async () => {
     assert.ok(r.text.includes('ICONS.markit'));
     assert.ok(r.text.includes('id="eq-act-delete"'));
     assert.ok(r.text.includes('id="eq-act-text"'));
-    assert.ok(r.text.includes('id="eq-act-duplicate"'));
+    assert.ok(r.text.includes('id="eq-act-delete-all"'));
     assert.ok(r.text.includes('ICONS.text'));
-    assert.ok(r.text.includes('ICONS.duplicate'));
+    assert.ok(r.text.includes('Delete all'));
+    assert.ok(!r.text.includes('id="eq-act-duplicate"'));
+    assert.ok(!r.text.includes('ICONS.duplicate'));
     assert.ok(r.text.includes('function positionSel'));
     assert.ok(r.text.includes('selEl.style.top'));
     assert.ok(r.text.includes('id="editBlock" hidden'));
     assert.ok(r.text.includes('submitTask(true)'));
-    assert.ok(r.text.includes('id="eq-apply"'));
+    assert.ok(!r.text.includes('id="eq-apply"'));
+    assert.ok(!r.text.includes('ICONS.play'));
     assert.ok(r.text.includes('function apiFetch'));
     assert.ok(r.text.includes("headers['X-EQ-Token'] = token"));
     assert.ok(r.text.includes("var token = base.searchParams.get('token')"));
@@ -368,9 +411,13 @@ test('HTTP landing snippet, inject.js, CORS preflight', async () => {
     assert.ok(r.text.includes("gFrame.addEventListener('load'"));
     assert.ok(r.text.includes("'plaintext-only'"));
     assert.ok(r.text.includes("action: 'text'"));
-    assert.ok(r.text.includes("Change text to"));
-    assert.ok(r.text.includes("action: 'duplicate'"));
-    assert.ok(r.text.includes('Duplicate this element'));
+    assert.ok(r.text.includes("action: 'delete-all'"));
+    assert.ok(r.text.includes('Delete all matching elements'));
+    assert.ok(r.text.includes('function layoutSnapshot'));
+    assert.ok(r.text.includes('function deleteAllInfo'));
+    assert.ok(r.text.includes("'Delete all ' + n + ' matching element'"));
+    assert.ok(r.text.includes('Change text to'));
+    assert.ok(!r.text.includes('Duplicate this element'));
     assert.ok(r.text.includes('nested markup'));
     assert.ok(r.text.includes('grid-template-columns:1fr 1fr'));
     assert.ok(r.text.includes('#sel.choice{width:300px}'));
@@ -808,6 +855,9 @@ test('versions: publish stores prepared sizes and gallery shows size button list
     assert.ok(js.text.includes('/versions'));
     assert.ok(js.text.includes('setInterval(checkVersions, 1500)'));
     assert.ok(js.text.includes('location.reload()'));
+    assert.ok(js.text.includes('new EventSource'));
+    assert.ok(js.text.includes('/gallery-events?token='));
+    assert.ok(js.text.includes("addEventListener('pagehide'"));
   });
 });
 
@@ -1158,7 +1208,7 @@ test('multi-project bridge: registry, routing, token isolation, lazy rescan, roo
   const tokenB = tokenFor(ctxB);
   assert.notEqual(tokenA, tokenB);
 
-  const server = eq.createBridge({ all: true, stateDir });
+  const server = eq.createBridge({ all: true, stateDir, autoDrain: false });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const port = server.address().port;
   const base = 'http://127.0.0.1:' + port;
@@ -1221,4 +1271,531 @@ test('serve requires exactly one of --project or --all', () => {
   r = runCli(['serve', '--project', project, '--all', '--state-dir', stateDir]);
   assert.equal(r.status, 1);
   assert.match(r.stderr, /exactly one/);
+});
+
+test('task model: delete-all match validation, dedup, layout normalization, CLI output', () => {
+  const { project, stateDir, ctx } = setup();
+  assert.throws(
+    () => eq.createTask(ctx, { note: 'Delete all matching elements', action: 'delete-all', element: fp('#d') }),
+    /match required/
+  );
+  assert.throws(
+    () =>
+      eq.createTask(ctx, {
+        note: 'Delete all matching elements',
+        action: 'delete-all',
+        element: fp('#d'),
+        match: { tag: 'div' },
+      }),
+    /match\.classes/
+  );
+  assert.throws(
+    () =>
+      eq.createTask(ctx, {
+        note: 'Delete all matching elements',
+        action: 'delete-all',
+        element: fp('#d'),
+        match: { classes: [] },
+      }),
+    /match\.tag/
+  );
+
+  const element = fp('#d');
+  element.layout = {
+    self: {
+      display: 'flex',
+      position: 'static',
+      width: '120px',
+      height: 'auto',
+      margin: '0px',
+      gridColumn: '1',
+      flexGrow: '0',
+      bogus: 'drop',
+    },
+    parent: {
+      selector: 'main',
+      tag: 'main',
+      classes: ['grid', 'wide'],
+      display: 'grid',
+      gridTemplateColumns: '1fr 1fr',
+      childCount: 3,
+      bogus: 'drop',
+    },
+    siblings: { count: 2, onlyChild: false, bogus: true },
+    bogus: 'drop',
+  };
+  const t1 = eq.createTask(ctx, {
+    note: 'Delete all matching elements',
+    action: 'delete-all',
+    element,
+    match: { tag: 'div', classes: ['b', 'a'], count: 4, extra: 'drop' },
+  });
+  assert.equal(t1.action, 'delete-all');
+  assert.deepEqual(t1.match, { tag: 'div', classes: ['b', 'a'], count: 4 });
+  assert.equal(t1.element.layout.self.display, 'flex');
+  assert.equal(t1.element.layout.self.bogus, undefined);
+  assert.equal(t1.element.layout.parent.gridTemplateColumns, '1fr 1fr');
+  assert.equal(t1.element.layout.parent.bogus, undefined);
+  assert.deepEqual(t1.element.layout.siblings, { count: 2, onlyChild: false });
+
+  const t2 = eq.createTask(ctx, {
+    note: 'Delete all matching elements',
+    action: 'delete-all',
+    element,
+    match: { tag: 'div', classes: ['b', 'a'], count: 4 },
+  });
+  assert.equal(t2.id, t1.id, 'same delete-all match dedups');
+  const t3 = eq.createTask(ctx, {
+    note: 'Delete all matching elements',
+    action: 'delete-all',
+    element,
+    match: { tag: 'div', classes: ['a', 'c'], count: 4 },
+  });
+  assert.notEqual(t3.id, t1.id, 'different delete-all classes do not dedup');
+
+  const badLayout = fp('#bad-layout');
+  badLayout.layout = { self: 'nope', parent: [], siblings: 5 };
+  const t4 = eq.createTask(ctx, { note: 'bad layout', element: badLayout });
+  assert.equal(t4.element.layout, undefined, 'malformed layout dropped');
+
+  const unknownLayout = fp('#unknown-layout');
+  unknownLayout.layout = { self: { bogus: 'x' }, bogus: 'y' };
+  const t5 = eq.createTask(ctx, { note: 'unknown layout', element: unknownLayout });
+  assert.equal(t5.element.layout, undefined, 'unknown layout fields dropped');
+
+  const base = ['--project', project, '--state-dir', stateDir];
+  let r = runCli(['list', ...base]);
+  assert.match(r.stdout, /delete-all/);
+  r = runCli(['drain', ...base]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /Match: div\.b\.a \(count: 4\)/);
+  assert.ok(!r.stdout.includes('bogus'));
+});
+
+function writeAutoDrainScript(file, logFile, mode) {
+  const body =
+    "const fs=require('node:fs');\n" +
+    'fs.appendFileSync(' +
+    JSON.stringify(logFile) +
+    ", 'run\\n');\n" +
+    "const eq=require(process.env.EQ_CLI);\n" +
+    'const ctx=eq.createContext(process.env.EQ_PROJECT, process.env.EQ_STATE_DIR);\n' +
+    "const queued=eq.loadQueue(ctx).filter((t)=>t.status==='queued');\n" +
+    (mode === 'all'
+      ? "for (const t of queued) eq.markDone(ctx, t.id, 'auto');\n"
+      : "if (queued.length) eq.markDone(ctx, queued[0].id, 'auto');\n");
+  fs.writeFileSync(file, body);
+  return JSON.stringify(process.execPath) + ' ' + JSON.stringify(file);
+}
+
+test('auto-drain starts immediately on queue POST without a run button', async () => {
+  const { root, ctx } = setup();
+  const log = path.join(root, 'drain.log');
+  const cmd = writeAutoDrainScript(path.join(root, 'drain-all.js'), log, 'all');
+  const token = tokenFor(ctx);
+  await withServer(
+    ctx,
+    async (base) => {
+      const q = '/api/projects/' + ctx.projectId + '/queue';
+      const r = await req(base, 'POST', q, { note: 'one', element: fp('#one') }, token);
+      assert.equal(r.status, 201, r.text);
+      assert.equal(r.json.status, 'queued');
+      await waitFor(
+        () => fs.existsSync(log) && fs.readFileSync(log, 'utf8').trim().split('\n').length >= 1,
+        1000,
+        10
+      );
+      await waitFor(() => eq.loadQueue(ctx).filter((t) => t.status === 'queued').length === 0, 1000, 10);
+      assert.equal(eq.loadQueue(ctx).filter((t) => t.status === 'done').length, 1);
+    },
+    { autoDrain: true, drainCmd: cmd }
+  );
+});
+
+test('EQ_AUTO_DRAIN=0 disables automatic drain; manual drain endpoint still works', async () => {
+  const { root, ctx } = setup();
+  const log = path.join(root, 'drain.log');
+  const cmd = writeAutoDrainScript(path.join(root, 'drain-all.js'), log, 'all');
+  const token = tokenFor(ctx);
+  const prevEnv = process.env.EQ_AUTO_DRAIN;
+  process.env.EQ_AUTO_DRAIN = '0';
+  const server = eq.createBridge({ ...ctx, drainCmd: cmd });
+  const port = await listen(server);
+  const base = 'http://127.0.0.1:' + port;
+  try {
+    const q = '/api/projects/' + ctx.projectId + '/queue';
+    const r = await req(base, 'POST', q, { note: 'stay queued', element: fp('#stay') }, token);
+    assert.equal(r.status, 201, r.text);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    assert.ok(!fs.existsSync(log), 'auto-drain disabled by env');
+    assert.equal(eq.loadQueue(ctx).filter((t) => t.status === 'queued').length, 1);
+    const manual = await fetch(base + '/api/projects/' + ctx.projectId + '/drain', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-EQ-Token': token, 'X-EQ-Drain': 'start' },
+      body: '{}',
+    });
+    assert.equal(manual.status, 202);
+    await waitFor(() => fs.existsSync(log), 2000, 20);
+  } finally {
+    await closeServer(server);
+    if (prevEnv === undefined) delete process.env.EQ_AUTO_DRAIN;
+    else process.env.EQ_AUTO_DRAIN = prevEnv;
+  }
+});
+
+test('auto-drain schedules another run when queued tasks remain after exit', async () => {
+  const { root, ctx } = setup();
+  const log = path.join(root, 'drain.log');
+  const cmd = writeAutoDrainScript(path.join(root, 'drain-one.js'), log, 'one');
+  const token = tokenFor(ctx);
+  await withServer(
+    ctx,
+    async (base) => {
+      const q = '/api/projects/' + ctx.projectId + '/queue';
+      await req(base, 'POST', q, { note: 'one', element: fp('#one') }, token);
+      await req(base, 'POST', q, { note: 'two', element: fp('#two') }, token);
+      await waitFor(
+        () => fs.existsSync(log) && fs.readFileSync(log, 'utf8').trim().split('\n').length === 2,
+        3000,
+        20
+      );
+      await waitFor(() => eq.loadQueue(ctx).filter((t) => t.status === 'done').length === 2, 3000, 20);
+    },
+    { autoDrain: true, drainCmd: cmd }
+  );
+});
+
+function openSse(port, pathname) {
+  return new Promise((resolve, reject) => {
+    const request = http.get({ host: '127.0.0.1', port, path: pathname, agent: false }, (res) => {
+      let text = '';
+      res.setEncoding('utf8');
+      let settled = false;
+      res.on('error', () => {});
+      res.on('data', (chunk) => {
+        text += chunk;
+        if (!settled && text.includes(': connected')) {
+          settled = true;
+          resolve({ request, res, text: () => text });
+        }
+      });
+      res.on('end', () => {
+        if (!settled) {
+          settled = true;
+          resolve({ request, res, text: () => text });
+        }
+      });
+    });
+    request.on('error', (err) => reject(err));
+  });
+}
+
+test('gallery presence tracks SSE and eq open reuses an already open gallery tab', async () => {
+  const { root, ctx } = setup();
+  const token = tokenFor(ctx);
+  await withServer(
+    ctx,
+    async (base, port) => {
+      const presencePath = '/api/projects/' + ctx.projectId + '/gallery-presence';
+      let r = await req(base, 'GET', presencePath, undefined, token);
+      assert.equal(r.status, 200);
+      assert.deepEqual(r.json, { active: false });
+      r = await req(base, 'GET', presencePath + '?token=wrong');
+      assert.equal(r.status, 403);
+
+      const sse = await openSse(
+        port,
+        '/api/projects/' + ctx.projectId + '/gallery-events?token=' + encodeURIComponent(token)
+      );
+      await waitFor(async () => {
+        const p = await req(base, 'GET', presencePath, undefined, token);
+        return p.status === 200 && p.json.active === true;
+      }, 2000, 20);
+      await waitFor(() => sse.text().includes(': heartbeat'), 1000, 20);
+
+      const opened = path.join(root, 'opened-url.txt');
+      const openScript = path.join(root, 'open.sh');
+      fs.writeFileSync(openScript, '#!/bin/sh\nprintf "%s" "$1" > ' + JSON.stringify(opened) + '\n');
+      fs.chmodSync(openScript, 0o755);
+      const url = 'http://127.0.0.1:' + port + '/gallery?project=' + ctx.projectId + '&token=' + token;
+      const baseArgs = [
+        'open',
+        '--project',
+        ctx.projectPath,
+        '--state-dir',
+        ctx.stateDir,
+        '--port',
+        String(port),
+      ];
+
+      let run = await runCliAsync(baseArgs, { EQ_OPEN_CMD: openScript });
+      assert.equal(run.status, 0, run.stderr);
+      assert.match(run.stdout, /already open/i);
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      assert.equal(fs.existsSync(opened), false, 'active gallery does not launch a browser');
+
+      sse.request.destroy();
+      sse.res.destroy();
+      await waitFor(async () => {
+        const p = await req(base, 'GET', presencePath, undefined, token);
+        return p.status === 200 && p.json.active === false;
+      }, 2000, 20);
+
+      run = await runCliAsync(baseArgs, { EQ_OPEN_CMD: openScript });
+      assert.equal(run.status, 0, run.stderr);
+      assert.match(run.stdout, /Opening gallery/);
+      await waitFor(() => fs.existsSync(opened), 2000, 20);
+      assert.equal(fs.readFileSync(opened, 'utf8'), url);
+    },
+    { galleryHeartbeatMs: 40 }
+  );
+});
+
+test('proxy injects HTML, decompresses gzip, adjusts CSP, rewrites Location, passes assets and errors', async () => {
+  let upstreamPort = 0;
+  const bigHtml = '<html><body>' + 'x'.repeat(200) + '</body></html>';
+  const upstream = http.createServer((req, res) => {
+    const chunks = [];
+    req.on('data', (chunk) => chunks.push(chunk));
+    req.on('end', () => {
+      if (req.url.startsWith('/html')) {
+        const html = '<html><body><h1>Hi</h1></body></html>';
+        res.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Content-Length': Buffer.byteLength(html),
+          'Content-Security-Policy': "default-src 'self'; script-src 'self'",
+        });
+        res.end(html);
+        return;
+      }
+      if (req.url.startsWith('/gzip')) {
+        const gz = zlib.gzipSync('<html><body>gz</body></html>');
+        res.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Content-Encoding': 'gzip',
+          'Content-Length': gz.length,
+        });
+        res.end(gz);
+        return;
+      }
+      if (req.url.startsWith('/already')) {
+        const html = '<html><body><script src="/inject.js?x=1"></script></body></html>';
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(html);
+        return;
+      }
+      if (req.url.startsWith('/big')) {
+        res.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Content-Length': Buffer.byteLength(bigHtml),
+        });
+        res.end(bigHtml);
+        return;
+      }
+      if (req.url.startsWith('/asset')) {
+        res.writeHead(200, { 'Content-Type': 'application/javascript' });
+        res.end('console.log(1)');
+        return;
+      }
+      if (req.url.startsWith('/redirect')) {
+        res.writeHead(302, { Location: 'http://127.0.0.1:' + upstreamPort + '/after?x=1' });
+        res.end();
+        return;
+      }
+      if (req.url.startsWith('/echo')) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            method: req.method,
+            url: req.url,
+            body: Buffer.concat(chunks).toString(),
+            host: req.headers.host,
+            custom: req.headers['x-test'],
+          })
+        );
+        return;
+      }
+      res.writeHead(404, { 'Content-Type': 'text/plain' });
+      res.end('nope');
+    });
+  });
+  upstreamPort = await listen(upstream);
+  const proxy = createProxyServer({
+    upstream: 'http://127.0.0.1:' + upstreamPort,
+    bridgePort: 7444,
+    projectId: 'pid123',
+    token: 'tok456',
+    maxHtmlBytes: 100,
+  });
+  const proxyPort = await listen(proxy);
+  const proxyBase = 'http://127.0.0.1:' + proxyPort;
+  const injectTag =
+    '<script src="http://127.0.0.1:7444/inject.js?project=pid123&token=tok456"></script>';
+  try {
+    let res = await fetch(proxyBase + '/html?x=1');
+    assert.equal(res.status, 200);
+    let text = await res.text();
+    assert.ok(text.includes(injectTag));
+    assert.ok(text.indexOf(injectTag) < text.indexOf('</body>'));
+    assert.equal(res.headers.get('content-encoding'), null);
+    assert.equal(res.headers.get('content-length'), null);
+    const csp = res.headers.get('content-security-policy');
+    assert.match(csp, /script-src 'self' http:\/\/127\.0\.0\.1:7444/);
+    assert.match(csp, /connect-src http:\/\/127\.0\.0\.1:7444/);
+    assert.match(csp, /default-src 'self'/);
+
+    res = await fetch(proxyBase + '/gzip');
+    text = await res.text();
+    assert.ok(text.includes('<html><body>gz'));
+    assert.ok(text.includes(injectTag));
+    assert.equal(res.headers.get('content-encoding'), null);
+
+    res = await fetch(proxyBase + '/already');
+    text = await res.text();
+    assert.equal((text.match(/\/inject\.js/g) || []).length, 1);
+    assert.ok(!text.includes(injectTag));
+
+    res = await fetch(proxyBase + '/big');
+    text = await res.text();
+    assert.equal(text, bigHtml);
+    assert.ok(!text.includes('/inject.js'));
+
+    res = await fetch(proxyBase + '/asset');
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type'), /application\/javascript/);
+    assert.equal(await res.text(), 'console.log(1)');
+
+    res = await fetch(proxyBase + '/redirect', { redirect: 'manual' });
+    assert.equal(res.status, 302);
+    assert.equal(res.headers.get('location'), 'http://127.0.0.1:' + proxyPort + '/after?x=1');
+
+    res = await fetch(proxyBase + '/echo?q=1', {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain', 'X-Test': 'yes' },
+      body: 'hello',
+    });
+    const echo = await res.json();
+    assert.equal(echo.method, 'POST');
+    assert.equal(echo.url, '/echo?q=1');
+    assert.equal(echo.body, 'hello');
+    assert.equal(echo.host, '127.0.0.1:' + upstreamPort);
+    assert.equal(echo.custom, 'yes');
+  } finally {
+    await closeServer(proxy);
+    await closeServer(upstream);
+  }
+
+  const dead = http.createServer();
+  const deadPort = await listen(dead);
+  await closeServer(dead);
+  const badProxy = createProxyServer({
+    upstream: 'http://127.0.0.1:' + deadPort,
+    bridgePort: 7444,
+    projectId: 'pid123',
+    token: 'tok456',
+  });
+  const badPort = await listen(badProxy);
+  try {
+    const res = await fetch('http://127.0.0.1:' + badPort + '/');
+    assert.equal(res.status, 502);
+    const text = await res.text();
+    assert.match(text, /502/);
+    assert.ok(text.includes('http://127.0.0.1:' + deadPort));
+  } finally {
+    await closeServer(badProxy);
+  }
+});
+
+test('proxy forwards WebSocket upgrade requests', async () => {
+  const upstream = http.createServer();
+  const upstreamSockets = new Set();
+  upstream.on('connection', (socket) => {
+    upstreamSockets.add(socket);
+    socket.on('close', () => upstreamSockets.delete(socket));
+  });
+  upstream.on('upgrade', (req, socket) => {
+    socket.write(
+      'HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n'
+    );
+    socket.on('data', (data) => socket.write('echo:' + data.toString()));
+  });
+  const upstreamPort = await listen(upstream);
+  const proxy = createProxyServer({
+    upstream: 'http://127.0.0.1:' + upstreamPort,
+    bridgePort: 7444,
+    projectId: 'pid123',
+    token: 'tok456',
+  });
+  const proxyPort = await listen(proxy);
+  const client = net.connect({ host: '127.0.0.1', port: proxyPort });
+  try {
+    await new Promise((resolve, reject) => {
+      client.once('connect', resolve);
+      client.once('error', reject);
+    });
+    let received = '';
+    client.setEncoding('utf8');
+    client.on('data', (chunk) => (received += chunk));
+    client.write(
+      'GET /ws HTTP/1.1\r\nHost: example.test\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n'
+    );
+    await waitFor(() => received.includes('101 Switching Protocols'), 2000, 20);
+    client.write('ping');
+    await waitFor(() => received.includes('echo:ping'), 2000, 20);
+  } finally {
+    client.destroy();
+    for (const socket of upstreamSockets) socket.destroy();
+    await closeServer(proxy);
+    await closeServer(upstream);
+  }
+});
+
+test('CLI proxy flags validate upstream URL, proxy port, and --all conflict', () => {
+  const { project, stateDir } = setup();
+  let r = runCli(['serve', '--all', '--state-dir', stateDir, '--proxy', 'http://localhost:5173']);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /--proxy cannot be used with serve --all/);
+  r = runCli(['serve', '--project', project, '--state-dir', stateDir, '--proxy', 'not-a-url']);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /--proxy must be/);
+  r = runCli([
+    'serve',
+    '--project',
+    project,
+    '--state-dir',
+    stateDir,
+    '--proxy',
+    'ftp://localhost:5173',
+  ]);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /--proxy must be/);
+  r = runCli([
+    'serve',
+    '--project',
+    project,
+    '--state-dir',
+    stateDir,
+    '--proxy',
+    'http://localhost:5173',
+    '--proxy-port',
+    'nope',
+  ]);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /--proxy-port must be/);
+  r = runCli(['serve', '--project', project, '--state-dir', stateDir, '--proxy-port', '7340']);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /--proxy-port requires --proxy/);
+  r = runCli([
+    'serve',
+    '--project',
+    project,
+    '--state-dir',
+    stateDir,
+    '--proxy',
+    'http://localhost:5173',
+    '--proxy-port',
+    '7331',
+  ]);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /differ from --port/);
 });
